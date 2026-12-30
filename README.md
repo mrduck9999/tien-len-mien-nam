@@ -4,7 +4,7 @@ Web game giải trí, phòng bốn người qua mã phòng và chế độ luy�
 
 `npm test`: luật, 100 ván bot và một ván qua API bốn ghế; `npm run dev`: preview cục bộ bằng SQLite in-memory; `npm run build` và `npm run validate`: đóng gói Worker + migration D1.
 
-Luật của phiên bản này được ghi trong bảng Luật chơi; chưa tính tới trắng, thối bài/đền và phân hạng sau người về nhất.
+Luật được ghi trong bảng Luật chơi; chưa tính tới trắng thắng ngay và thối bài/đền.
 
 ## Cập nhật
 Chủ phòng nhập timeout 10–180 giây, 0 để tắt. Đồng hồ dùng thời gian máy chủ; khi hết hạn trạng thái tự tiến qua polling của người trong phòng, tự bỏ lượt khi có bài trên bàn, tự đánh lá nhỏ nhất hợp lệ khi bắt đầu vòng. Chat chỉ dành cho ghế trong phòng, tối đa 240 ký tự/tin và giữ 60 tin gần nhất trong phòng. Tứ quý/3 hoặc 4 đôi thông chặt heo tạo thông báo hoạt ảnh đồng bộ bằng sự kiện game. Giữ nguyên điều kiện chặt và luật chơi. Không gửi chat ra ngoài phòng.
@@ -14,3 +14,17 @@ Chủ phòng được thêm/xóa bot, đóng/mở ghế chưa dùng trước khi
 
 ## Xếp hạng và điểm
 Mỗi vòng chặn được reset khi mọi đối thủ hợp lệ đã bỏ; người đánh cuối mở mới tự do, nếu người đó đã về, ghế còn bài kế tiếp mở vòng. Bàn sáng vàng ở lượt bản thân, đỏ trong 5 giây cuối. Một ván tiếp tục đến khi xếp hạng tất cả ghế; nhất +2, nhì +1, thứ ba -1, chót -2, ưu tiên mức chót ở bàn 2/3 người. Khi có người về nhất, mọi đối thủ giữ nguyên 13 lá bị xếp đồng hạng chót với -4 điểm và không thể tham gia lượt nữa. Điểm tùy chỉnh heo đen/đỏ (0–100, mặc định 1/2) được chuyển từ người bị chặt sang người chặt cho từng lá heo theo bộ hợp lệ. Điểm là điểm giải trí, không giá trị tiền. Bảng điểm có mỗi ván một dòng, dòng tổng gồm điểm ván hiện tại; lưu qua các ván mới cùng một phòng.
+
+## Hiện/ẩn số lá đối phương
+Tùy chọn khi tạo phòng mặc định bật. Khi tắt, API chỉ trả số lá của chính ghế yêu cầu (số lá đối phương là null); giao diện không hiển thị số hoặc mặt lưng bài theo số lá đối phương. Bài đã đánh, lượt chơi, lịch sử công khai và xếp hạng vẫn giữ nguyên. Không thay đổi giữa các ván; phòng cũ mặc định hiện số lá, luyện tập không thay đổi.
+
+## AI phối hợp khi luyện tập 1 người + 3 bot
+Chỉ kích hoạt nếu bàn đủ bốn ghế, đúng một người thật và người đó còn tham gia ván. Ba bot dùng chung thông tin bài của chính các bot và các lá công khai đã đánh; không đọc danh tính lá bài trên tay người thật, không hoán đổi lá hay sửa bài đã chia. Ưu tiên bộ chặt heo hợp lệ của người thật, giữ lượt cho đồng đội, nhường cho bot có thể về trước, và chặn/giành lượt nếu người thật còn 1–3 lá. Khi người thật đã xếp hạng hoặc có nhiều người thật, trở lại AI cũ. Không gửi thông tin bài của bot qua API. Áp dụng cho luyện tập và phòng online một người + ba bot, điểm và luật chơi không đổi.
+
+## Triển khai Cloudflare từ GitHub
+- Worker đích: `tien-len-mien-nam`; domain hiện tại: https://tien-len-mien-nam.anhembanker.workers.dev/.
+- Dùng Node.js 24 và `npm ci`. Trong Workers & Pages > Worker > Settings > Builds, kết nối repo này, production branch `main`, root `/`. Tắt Previews để không dùng chung database production.
+- Build variables: `NODE_VERSION=24`, `TIENLEN_D1_ID` = UUID của database D1 hiện có `tien-len-mien-nam-v5` (không đưa token hay UUID vào repo).
+- Build command: `npm test && npm run build && npm run validate && npm run build:cloudflare`. Deploy command: `npm run deploy:prebuilt`.
+- Cấu hình `cloudflare.config.ts` giữ nguyên Worker, route workers.dev và binding DB. Thiếu UUID thì build dừng, không tự tạo DB mới. Dependency được khóa trong package-lock.json. Không chạy migration tự động và không sửa dữ liệu phòng khi deploy.
+- Chạy local để chơi thử bằng `npm run dev` (SQLite tạm, không dùng D1 production).

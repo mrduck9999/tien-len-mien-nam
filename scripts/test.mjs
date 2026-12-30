@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import worker,{Engine} from '../worker/index.js';
+import worker,{Engine,view} from '../worker/index.js';
 import {db} from './local-db.mjs';
 const E=Engine();
 let count=0;
@@ -151,3 +151,102 @@ for(let j=1;j<=6;j++){
 let nextLedger=E.start(previous.players,previous.winner,E.totals(previous),previous.rules,previous.scoreHistory);
 nextLedger.round=7;a(nextLedger.scoreHistory.length===6&&E.totals(nextLedger).join(',')==='12,6,-6,-12','ledger persists after rematch');
 console.log('Total '+count+' checks passed including multi-round ledger');
+
+// Room-level opponent-count visibility: server—not UI only—redacts counts.
+const verifyCounts=(res,show,desc)=>{
+ const v=res.body;
+ a(res.status===200&&v.rules.showOpponentCounts===show&&v.game.rules.showOpponentCounts===show,desc+' rule');
+ a(v.game.counts[v.you]===v.game.hands[v.you].length,desc+' own count');
+ a(v.game.hands.every((h,j)=>j===v.you||h.length===0),desc+' private hands');
+ a(v.game.counts.every((n,j)=>j===v.you||(show?Number.isInteger(n)&&n>=0&&n<=13:n===null)),desc+' opponent counts');
+};
+for(const n of [2,3,4])for(const show of [true,false]){
+ const host=await call('create',{name:'Count host',timeoutSeconds:0,showOpponentCounts:show,blackPoints:3,redPoints:7});
+ const c=host.body.code,ts=[host.body.token];a(host.status===200&&host.body.rules.showOpponentCounts===show,'count setting on create');
+ for(let j=1;j<n;j++){const guest=await call('join',{code:c,name:'Count guest '+j,showOpponentCounts:!show});a(guest.status===200&&guest.body.rules.showOpponentCounts===show,'guest cannot override owner rule');ts.push(guest.body.token)}
+ for(let j=n;j<4;j++)await call('slots',{code:c,action:'close'},ts[0]);
+ const started=await call('start',{code:c,showOpponentCounts:!show},ts[0]);verifyCounts(started,show,'start');
+ const read=async()=>Promise.all(ts.map(t=>call('state?code='+c,null,t)));let all=await read();
+ all.forEach(v=>verifyCounts(v,show,'initial each seat'));a(all.every(v=>v.body.game.counts[v.body.you]===13),'own initial 13');
+ let moves=0;
+ while(all[0].body.game.winner===null&&moves++<1000){
+  const i=all[0].body.game.turn,v=all[i].body,hand=v.game.hands[i],cards=E.suggest(v.game,i);
+  const m=await call('move',{code:c,gameRev:v.gameRev,cards:cards||[],pass:!cards,showOpponentCounts:!show},ts[i]);verifyCounts(m,show,'move');a(m.body.game.counts[i]===hand.length-(cards?.length||0),'own count updated');
+  all=await read();all.forEach(v=>verifyCounts(v,show,'poll each seat'));
+  if(show)a(all.every(v=>v.body.game.counts.every((x,j)=>x===all[j].body.game.hands[j].length)),'visible exact per seat');
+ }
+ a(all[0].body.game.winner!==null&&all[0].body.game.scoreHistory.length===1,'count option preserves complete scoring');
+ const rematch=await call('start',{code:c,showOpponentCounts:!show},ts[0]);verifyCounts(rematch,show,'rematch');a(rematch.body.game.round===2,'rule persists across rounds');
+ all=await read();all.forEach(v=>verifyCounts(v,show,'rematch poll'));
+}
+for(const bad of [null,'false',0,1,[],{}])a((await call('create',{name:'Bad option',showOpponentCounts:bad})).status===400,'reject nonboolean count setting');
+const legacyGame=E.start([{name:'Old A'},{name:'Old B'}]);const legacyState={code:'OLD222',players:[{name:'Old A',token:'legacy-a'},{name:'Old B',token:'legacy-b'}],g:legacyGame,rules:{black:1,red:2}};
+const legacyView=view(legacyState,'legacy-a',0);a(legacyView.rules.showOpponentCounts===true&&legacyView.game.counts.every(n=>n===13),'legacy saved room defaults visible');
+const defaultRoom=await call('create',{name:'Default count'});a(defaultRoom.body.rules.showOpponentCounts===true,'omitted option defaults visible');
+const noCountBot=await call('create',{name:'Bot count host',timeoutSeconds:0,showOpponentCounts:false});
+const bc=noCountBot.body.code,bt=noCountBot.body.token;
+for(let i=0;i<3;i++)await call('slots',{code:bc,action:'addBot'},bt);
+verifyCounts(await call('start',{code:bc},bt),false,'hidden bot table');
+const originalClock=Date.now;let bcTime=originalClock();Date.now=()=>bcTime;
+try{
+ let info=await call('state?code='+bc,null,bt),n=0,botCount=0;
+ while(info.body.game.winner===null&&n++<1000){
+  if(info.body.game.turn===0){const v=info.body,x=E.suggest(v.game,0);info=await call('move',{code:bc,gameRev:v.gameRev,cards:x||[],pass:!x},bt)}
+  else{bcTime+=1000;info=await call('state?code='+bc,null,bt);botCount++;}
+  verifyCounts(info,false,'hidden bot progress');
+ }
+ a(botCount>0&&info.body.game.winner!==null,'hidden counts bot round completes');
+}finally{Date.now=originalClock}
+console.log('Total '+count+' checks passed including server-side opponent count visibility');
+
+// Cooperative solo AI: deterministic scenarios plus full-game invariants.
+// Use only bot-owned card identities and public information; do not change deal.
+function team(hands,table=[],last=-1,turn=1){const g=fixture(hands,table,last,turn);g.players.forEach((p,i)=>p.bot=i!==0);return g}
+const pick=(g,i=g.turn)=>E.suggest(g,i,true);
+const isChop=(cards)=>['quad','pairs'].includes(E.classify(cards)?.type);
+let cq=team([[12,16,20,24],[0,1,2,3,51],[8,9,10],[28,32]],[48],0);
+a(isChop(pick(cq)),'solo priority: quad rather than higher ordinary 2');
+let qcards=pick(cq);E.move(cq,1,qcards);a(cq.chop.victim===0&&cq.chop.i===1&&cq.chopPoints[0]===-1,'actual legal human chop score');
+let cp=team([[12,16,20,24],[0,1,4,5,8,9,50],[28,29],[32,33]],[49],0);
+a(E.classify(pick(cp)).type==='pairs','solo priority: three pairs over higher 2');
+let dp=team([[16,20,24,28],[0,1,4,5,8,9,12,13,49],[32,33],[36,37]],[48,51],0);
+a(E.classify(pick(dp)).n===8,'solo priority: four pairs chop pair 2');
+let ally=team([[16,20,24,28],[0,1,2,3,51],[8,9,10],[32,33]],[48],3);
+a(pick(ally)===null,'do not chop ally 2');
+let relay=team([[16,20,24,28],[4,12,20+1],[8],[32,33]],[0],0);
+a(pick(relay)===null,'yield to later teammate with finishing reply');
+let lead=team([[51],[4,5,20],[8,12],[16,24]]);
+a(E.classify(pick(lead)).type==='pair','avoid handing single-card human a chance to finish');
+let block=team([[45],[4,40,48],[8,12],[16,24]],[0],0);
+a(pick(block)?.[0]===48,'raise to guaranteed blocker rather than lowest reply');
+let overtake=team([[51],[4,48],[8,12],[16,24]],[0],3);
+a(pick(overtake)?.[0]===48,'overtake teammate when human may finish and no better teammate block');
+let safeAlly=team([[45],[4,48],[8,12,49,50,51],[16,24]],[47],3);
+a(pick(safeAlly)===null,'preserve stronger ally lead');
+let twoHumans=team([[12,16,20,24],[0,1,2,3,51],[8,9,10],[28,32]],[48],0);
+twoHumans.players[3].bot=false;
+a(JSON.stringify(pick(twoHumans))===JSON.stringify(E.suggest(twoHumans,1)),'mixed room retains existing bot policy');
+let small=team([[12,16],[0,1,2,3,51],[8,9]],[48],0);
+a(JSON.stringify(pick(small))===JSON.stringify(E.suggest(small,1)),'smaller room retains existing bot policy');
+let finished=team([[],[0,1,2,3,51],[8,9],[28,32]],[48],3);finished.placements[0]={rank:1};
+a(JSON.stringify(pick(finished))===JSON.stringify(E.suggest(finished,1)),'normal policy resumes after human finishes');
+let privateG=team([[45],[4,40,48],[8,12],[16,24]],[0],0);
+privateG.hands[0]=new Proxy(privateG.hands[0],{get(t,p){if(p==='length')return t.length;throw Error('Human card identity accessed')}});
+a(pick(privateG)?.[0]===48,'solo AI never reads human card identity');
+let hintG=team([[16,20,24,28],[0,1,2,3,51],[8,9,10],[32,33]],[48],3);
+a(E.classify(E.suggest(hintG,1,false))?.type==='quad'&&pick(hintG)===null,'human hint still uses original strategy');
+let soloWins=0,teamWins=0;
+for(let k=0;k<250;k++){
+ const g=E.start([{name:'Human'},{name:'Bot 1',bot:true},{name:'Bot 2',bot:true},{name:'Bot 3',bot:true}]);
+ const initial=g.hands.map(h=>new Set(h));
+ let steps=0;
+ while(g.winner===null&&steps++<300){
+  const idx=g.turn,snapshot=JSON.stringify(g),cards=E.suggest(g,idx,idx!==0);
+  a(snapshot===JSON.stringify(g),'AI decision does not mutate state');
+  a(!cards?g.table.length>0:cards.every(c=>initial[idx].has(c)&&g.hands[idx].includes(c))&&E.beats(E.classify(cards),E.classify(g.table)),'only legal own dealt cards or valid pass');
+  E.move(g,idx,cards||[],!cards);
+ }
+ a(g.winner!==null&&g.placements.every(Boolean)&&g.scoreHistory.length===1,'cooperative game completes with ledger');
+ if(g.winner===0)soloWins++;else teamWins++;
+}
+console.log('Total '+count+' checks passed; 250 solo simulations: human first '+soloWins+', team first '+teamWins);
