@@ -1,3 +1,4 @@
+import {smokePages} from './smoke-pages.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -23,3 +24,6 @@ assert.equal(
 );
 
 console.log("Artifact is valid ESM and exports default.fetch");
+
+await smokePages(workerModule.default);
+console.log('Validated four tabs and embedded browser game factories.');

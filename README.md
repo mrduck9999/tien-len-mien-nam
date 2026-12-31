@@ -1,4 +1,19 @@
-# Tiến Lên Miền Nam
+# AnhemBanker · Game Hub
+
+Bốn tab độc lập trên cùng một Worker. `/` là Tiến Lên Miền Nam, `/ludo` là Cờ cá ngựa (2–4 người, một xúc xắc, luật thang 3–6), `/chess` là Cờ vua và `/xiangqi` là Cờ tướng (2 người). Chọn **Luyện với bot** để chơi ngay, hoặc **Tạo phòng online** rồi chép link cho bạn bè. Tất cả chỉ để giải trí, không dùng tiền thật.
+
+## Tổ chức source
+
+- `worker/index.js`: router; URL, API và dữ liệu Tiến Lên hiện có được giữ nguyên.
+- `worker/games/tien-len/{engine,api,client,page}.js`: luật/AI, API, tương tác trình duyệt và giao diện Tiến Lên.
+- `worker/games/{ludo,chess,xiangqi}.js`: một module mỗi game gồm luật, khởi tạo, các nước hợp lệ, bot, bàn cờ, CSS và hướng dẫn. Client chỉ nhận module của game đang mở.
+- `worker/shared/navigation.js`: bốn tab. `board-page.js` và `board-client.js`: sảnh, phòng chờ, bot, bàn chơi, chia sẻ link, chat và khôi phục ghế trong cùng tab trình duyệt.
+- `worker/shared/rooms.js`: API có thẩm quyền dưới `/board/api/<game>/`. D1 giữ phòng tại `board:<game>:<code>` trong bảng `rooms` hiện có; ghế xác thực theo token, cập nhật có điều kiện theo revision. Chat không làm mất nước đang chọn. Bỏ tab xuống nền sẽ tạm dừng polling; bot online hành động theo nhịp poll của phòng. Máy chủ tự gieo xúc xắc, không nhận điểm xúc xắc từ client. Không cần migration mới.
+- `scripts/test.mjs`: hồi quy Tiến Lên; `tests/`: luật từng game và kiểm thử phòng online nhiều người; `scripts/smoke-pages.mjs`: chạy JavaScript trích từ HTML đã đóng gói. Phòng chess dùng luật giải trí, không đồng hồ; xiangqi dùng hòa đơn giản khi lặp lại/kéo dài, không phân xử trường chiếu thi đấu. Từng màn có luật đầy đủ.
+- `npm ci && npm test` (Node 24); `npm run dev` khởi chạy preview với SQLite bộ nhớ. `npm run build && npm run validate` tạo và kiểm thử `dist/server/index.js` (một ESM). Build dùng Vite không minify vì hàm luật/UI còn được gửi chạy nguyên bản trên trình duyệt. Xem mục Cloudflare bên dưới để dùng pipeline build/prebuilt và **D1 cũ**.
+
+## Tiến Lên Miền Nam
+
 
 Web game giải trí, phòng bốn người qua mã phòng và chế độ luyện tập với ba bot. Server Worker xác thực ghế và lượt, chỉ trả bài riêng của ghế đang đăng nhập. Đồng bộ theo revision và kiểm tra nguyên tử bằng D1. Phòng không hoạt động 24 giờ hết hạn. Không cược, tiền, xu hoặc giao dịch.
 
@@ -22,9 +37,9 @@ Tùy chọn khi tạo phòng mặc định bật. Khi tắt, API chỉ trả s�
 Chỉ kích hoạt nếu bàn đủ bốn ghế, đúng một người thật và người đó còn tham gia ván. Ba bot dùng chung thông tin bài của chính các bot và các lá công khai đã đánh; không đọc danh tính lá bài trên tay người thật, không hoán đổi lá hay sửa bài đã chia. Ưu tiên bộ chặt heo hợp lệ của người thật, giữ lượt cho đồng đội, nhường cho bot có thể về trước, và chặn/giành lượt nếu người thật còn 1–3 lá. Khi người thật đã xếp hạng hoặc có nhiều người thật, trở lại AI cũ. Không gửi thông tin bài của bot qua API. Áp dụng cho luyện tập và phòng online một người + ba bot, điểm và luật chơi không đổi.
 
 ## Triển khai Cloudflare từ GitHub
-- Worker đích: `tien-len-mien-nam`; domain hiện tại: https://tien-len-mien-nam.anhembanker.workers.dev/.
+- Worker đích: `giaitri`; URL mới: https://giaitri.anhembanker.workers.dev/. Worker cũ `tien-len-mien-nam` và URL cũ https://tien-len-mien-nam.anhembanker.workers.dev/ không bị xóa hoặc đổi cấu hình bởi lần triển khai này.
 - Dùng Node.js 24 và `npm ci`. Trong Workers & Pages > Worker > Settings > Builds, kết nối repo này, production branch `main`, root `/`. Tắt Previews để không dùng chung database production.
 - Build variables: `NODE_VERSION=24`, `TIENLEN_D1_ID` = UUID của database D1 hiện có `tien-len-mien-nam-v5` (không đưa token hay UUID vào repo).
 - Build command: `npm test && npm run build && npm run validate && npm run build:cloudflare`. Deploy command: `npm run deploy:prebuilt`.
-- Cấu hình `cloudflare.config.ts` giữ nguyên Worker, route workers.dev và binding DB. Thiếu UUID thì build dừng, không tự tạo DB mới. Dependency được khóa trong package-lock.json. Không chạy migration tự động và không sửa dữ liệu phòng khi deploy.
+- Cấu hình `cloudflare.config.ts` đặt tên Worker mới `giaitri`, vẫn bật route miễn phí workers.dev và dùng binding DB cũ. Không cần mua domain. Hai Worker dùng cùng database để giữ phòng Tiến Lên; token ghế trong trình duyệt thuộc riêng từng origin. Thiếu UUID thì build dừng, không tự tạo DB mới. Dependency được khóa trong package-lock.json. Không chạy migration tự động và không sửa dữ liệu phòng khi deploy.
 - Chạy local để chơi thử bằng `npm run dev` (SQLite tạm, không dùng D1 production).

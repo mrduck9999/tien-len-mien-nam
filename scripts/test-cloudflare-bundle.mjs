@@ -1,3 +1,4 @@
+import {smokePages} from './smoke-pages.mjs';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
@@ -5,7 +6,7 @@ import worker from '../.cloudflare/output/v1/workers/default/bundle/index.js';
 import { db } from './local-db.mjs';
 
 const config = JSON.parse(await readFile(new URL('../.cloudflare/output/v1/workers/default/worker.config.json',import.meta.url),'utf8'));
-assert.equal(config.name,'tien-len-mien-nam');
+assert.equal(config.name,'giaitri');
 assert.equal(config.env.DB.id,process.env.TIENLEN_D1_ID);
 assert.equal(config.workersDev,true);
 assert.equal(config.previewUrls,false);
@@ -27,3 +28,6 @@ assert.equal(r.status,200);
 const created=await r.json();
 assert.equal(created.rules.showOpponentCounts,false);
 console.log('Cloudflare build smoke test passed (config, bundled browser Engine, isolated local SQLite API).');
+
+await smokePages(worker);
+console.log('Validated four tabs and embedded browser game factories.');

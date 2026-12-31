@@ -8,7 +8,7 @@ if (!databaseId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 }
 export default defineConfig({
   worker: {
-    name: "tien-len-mien-nam",
+    name: "giaitri",
     entrypoint: "./worker/index.js",
     compatibilityDate: "2026-12-29",
     workersDev: true,
