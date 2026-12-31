@@ -1,6 +1,6 @@
 import {Engine} from './engine.js';
 export function Client(){
- const E=Engine(),$=id=>document.getElementById(id);let mode='',g=null,you=0,picked=new Set(),room=null,busy=false,botTimer=null,poll=null,epoch=0,latest=-1,gameRev=-1,clockOffset=0,deadline=null,chopSeen='',chopTimer=null,chatSeen=-1,chatBusy=false,chatTarget=null;
+ const E=Engine(),$=id=>document.getElementById(id);let mode='',g=null,you=0,picked=new Set(),room=null,busy=false,botTimer=null,poll=null,epoch=0,latest=-1,gameRev=-1,clockOffset=0,deadline=null,chopSeen='',chopTimer=null,vfxTimer=null,vfxRound=null,vfxGeneration=0,chatSeen=-1,chatBusy=false,chatTarget=null;
  const names=['Bạn','Minh','Linh','Phong'];
  function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
  function card(c,select=false){const red=E.suit(c)>=2,l=E.label(c);return '<button class="card '+(red?'red ':'')+(picked.has(c)&&select?'chosen':'')+'" '+(select?'data-card="'+c+'" aria-pressed="'+picked.has(c)+'"':'tabindex="-1"')+' aria-label="'+l+'"><span>'+l.slice(0,-1)+'</span><b>'+l.slice(-1)+'</b><small>'+l+'</small></button>'}
@@ -13,10 +13,27 @@ export function Client(){
   $('clockBar').style.width=Math.max(0, Math.min(100,left/(room.timeoutSeconds||30)*100))+'%';
   if(left===0&&g.turn===you){$('play').disabled=true;$('pass').disabled=true;}
  }
+ function stopThreePairs(){
+  const v=$('threePairsVfx');vfxGeneration++;clearTimeout(vfxTimer);vfxTimer=null;vfxRound=null;v.hidden=true;v.pause();
+  if(v.hasAttribute('src')){try{v.currentTime=0}catch{}}
+ }
+ function playThreePairs(c){
+  if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+  const v=$('threePairsVfx');if(!v.canPlayType('video/webm; codecs="vp9"'))return;
+  const generation=++vfxGeneration;vfxRound=c.round;
+  if(!v.hasAttribute('src'))v.src=v.dataset.src;v.muted=true;v.hidden=false;
+  try{v.currentTime=0}catch{}
+  const finish=()=>{if(vfxGeneration===generation)stopThreePairs()};
+  v.onended=finish;v.onerror=finish;vfxTimer=setTimeout(finish,11000);
+  try{v.play()?.catch(finish)}catch{finish()}
+ }
  function showChop(){
+  if(vfxRound!==null&&vfxRound!==g?.round)stopThreePairs();
   if(!g?.chop)return;const c=g.chop,key=mode+':'+(room?.code||'solo')+':'+c.round+':'+c.seq;
   if(key===chopSeen)return;chopSeen=key;
   if(Date.now()+(mode==='room'?clockOffset:0)-c.at>5000)return;
+  stopThreePairs();
+  if(c.kind==='three-pairs'||(!c.kind&&/^3\s/.test(c.text||'')))playThreePairs(c);
   clearTimeout(chopTimer);const e=$('chopFlash');e.hidden=false;$('chopName').textContent=g.players[c.i].name;$('chopText').textContent=c.text+(c.points?' +'+c.points+' điểm':'');
   e.classList.remove('burstIn');$('tablecards').classList.remove('chopped');void e.offsetWidth;e.classList.add('burstIn');$('tablecards').classList.add('chopped');chopTimer=setTimeout(()=>{e.hidden=true;$('tablecards').classList.remove('chopped');},2300);
  }
@@ -78,7 +95,7 @@ export function Client(){
  }
  function scheduleBot(){clearTimeout(botTimer);if(mode!=='solo'||!g||g.winner!==null||g.turn===you)return;let stamp=epoch;botTimer=setTimeout(()=>{if(stamp!==epoch||mode!=='solo')return;const i=g.turn,a=E.suggest(g,i,true);try{E.move(g,i,a||[],!a)}catch(e){status(e.message,true);return}render();scheduleBot()},650+Math.random()*400)}
  function solo(){reset();mode='solo';you=0;g=E.start(names.map((name,i)=>({name,bot:i>0})));status('Chọn bài và đánh khi đến lượt.');render();scheduleBot()}
- function reset(){epoch++;clearInterval(poll);clearTimeout(botTimer);clearTimeout(chopTimer);$('chopFlash').hidden=true;$('tablecards').classList.remove('chopped');chopSeen='';deadline=null;gameRev=-1;chatSeen=-1;chatTarget=null;poll=null;botTimer=null;g=null;room=null;mode='';picked.clear();latest=-1;busy=false;chatBusy=false;sessionStorage.removeItem('tlroom');$('waiting').hidden=true;$('lobbyActions').hidden=false;$('winner').hidden=true;toggleGame(false)}
+ function reset(){stopThreePairs();epoch++;clearInterval(poll);clearTimeout(botTimer);clearTimeout(chopTimer);$('chopFlash').hidden=true;$('tablecards').classList.remove('chopped');chopSeen='';deadline=null;gameRev=-1;chatSeen=-1;chatTarget=null;poll=null;botTimer=null;g=null;room=null;mode='';picked.clear();latest=-1;busy=false;chatBusy=false;sessionStorage.removeItem('tlroom');$('waiting').hidden=true;$('lobbyActions').hidden=false;$('winner').hidden=true;toggleGame(false)}
  async function req(path,body=null,t=null){let headers={};if(t)headers.authorization='Bearer '+t;if(body)headers['content-type']='application/json';let r=await fetch('/api/'+path,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{})});let v=await r.json();if(!r.ok)throw Error(v.error||'Có lỗi kết nối.');return v}
  function accept(v){
   if(v.rev<latest)return;const changed=v.gameRev!==gameRev;latest=v.rev;gameRev=v.gameRev??v.rev;clockOffset=(v.serverNow||Date.now())-Date.now();deadline=v.deadline;Object.assign(room,{code:v.code,host:v.host,you:v.you,players:v.players,timeoutSeconds:v.timeoutSeconds,chat:v.chat||[],closedSlots:v.closedSlots??0,openSlots:v.openSlots??(4-v.players.length),canStart:v.canStart??(v.players.length===4),rules:v.rules||{black:1,red:2}});you=v.you;if(changed)picked.clear();g=v.game;
@@ -98,7 +115,7 @@ export function Client(){
  function play(pass){if(!g||g.placements?.[you]||g.winner!==null)return;if(mode==='room')return roomAction('move',{cards:[...picked],pass,rev:latest,gameRev});try{E.move(g,you,[...picked],pass);picked.clear();status('');render();scheduleBot()}catch(e){status(e.message,true)}}
  $('solo').onclick=solo;$('create').onclick=()=>connect('create');$('join').onclick=()=>connect('join');$('start').onclick=()=>roomAction('start');$('play').onclick=()=>play(false);$('pass').onclick=()=>play(true);$('clear').onclick=()=>{picked.clear();render()};$('hint').onclick=()=>{const a=E.suggest(g,you);if(!a){status('Không có bộ bài phù hợp. Bạn có thể bỏ lượt.');return}picked=new Set(a);render();status('Đã chọn bộ bài gợi ý.')};
  $('next').onclick=()=>{if(mode==='room')return roomAction('start');const prior=g;g=E.start(prior.players,prior.winner,E.totals(prior),prior.rules,prior.scoreHistory||[],prior.round+1);picked.clear();render();scheduleBot()};
- $('back').onclick=()=>{if(mode==='room'&&g&&g.winner===null){if(confirm('Ván đang chơi. Quay về vẫn giữ ghế để nối lại?')){clearInterval(poll);mode='';g=null;toggleGame(false);$('waiting').hidden=true;$('lobbyActions').hidden=false; $('resume').hidden=false;}return}reset()};$('leave').onclick=()=>roomAction('leave');
+ $('back').onclick=()=>{if(mode==='room'&&g&&g.winner===null){if(confirm('Ván đang chơi. Quay về vẫn giữ ghế để nối lại?')){clearInterval(poll);stopThreePairs();mode='';g=null;toggleGame(false);$('waiting').hidden=true;$('lobbyActions').hidden=false; $('resume').hidden=false;}return}reset()};$('leave').onclick=()=>roomAction('leave');
  function copy(){if(!room)return;navigator.clipboard?.writeText(room.code).then(()=>{$('copy').textContent='Đã chép';setTimeout(()=>$('copy').textContent='Sao chép mã',1500)}).catch(()=>{});}
  $('copy').onclick=copy;$('copyGame').onclick=copy;
  $('rules').onclick=()=>{const r=room?.rules||g?.rules||{black:1,red:2};$('dialogRule').textContent='Điểm chặt heo của '+(mode==='room'?'phòng này':'bàn luyện tập')+': đen '+r.black+' · đỏ '+r.red+' (mỗi lá). '+(mode==='room'&&r.showOpponentCounts===false?'Số lá đối phương được ẩn.':'Số lá đối phương được hiện.');$('rulesDialog').showModal()};$('closeRules').onclick=()=>$('rulesDialog').close();

@@ -84,7 +84,7 @@ export function Engine(){
     chop=(a.type==='quad'?'Tứ quý':(a.n/2)+' đôi thông')+' chặt heo!';
     const points=prevCards.filter(c=>rank(c)===12).reduce((sum,c)=>sum+(suit(c)<2?g.rules.black:g.rules.red),0);
     g.chopPoints[i]+=points;g.chopPoints[prevOwner]-=points;
-    g.chop={seq:g.seq,round:g.round,i,victim:prevOwner,points,text:chop,at:Date.now()};
+    g.chop={seq:g.seq,round:g.round,i,victim:prevOwner,points,text:chop,at:Date.now(),kind:a.type==='pairs'&&a.n===6?'three-pairs':a.type==='quad'?'quad':'other-pairs'};
    }
    g.hands[i]=g.hands[i].filter(c=>!cards.includes(c));g.table=sort(cards);g.last=i;g.first=false;g.history.push({i,cards:g.table.slice(),auto,chop});
    if(g.hands[i].length===0){

@@ -44,3 +44,6 @@ Chỉ kích hoạt nếu bàn đủ bốn ghế, đúng một người thật v�
 - Build command: `npm test && npm run build && npm run validate && npm run build:cloudflare`. Deploy command: `npm run deploy:prebuilt`.
 - Cấu hình `cloudflare.config.ts` đặt tên Worker mới `giaitri`, vẫn bật route miễn phí workers.dev và dùng binding DB cũ. Không cần mua domain. Hai Worker dùng cùng database để giữ phòng Tiến Lên; token ghế trong trình duyệt thuộc riêng từng origin. Thiếu UUID thì build dừng, không tự tạo DB mới. Dependency được khóa trong package-lock.json. Không chạy migration tự động và không sửa dữ liệu phòng khi deploy.
 - Chạy local để chơi thử bằng `npm run dev` (SQLite tạm, không dùng D1 production).
+
+## Hiệu ứng 3 đôi thông
+Video VP9 alpha 640×360, 24 fps, 8 giây, không có âm thanh; tối ưu từ file hiệu ứng đã tạo theo đoạn tham chiếu Thỏ Bảy Màu – Thần Bài Miền Tây (https://www.youtube.com/watch?v=U_6xHKGf3Ho, 14:42–14:50 và 13:39–13:41), bổ sung hoạt ảnh cháy nổ. Tài nguyên hình gốc thuộc chủ sở hữu tương ứng. Module media chỉ phục vụ URL phiên bản hóa, hỗ trợ HTTP Range/cache. Không cần tải từ YouTube, CDN, hay gọi dịch vụ bên ngoài khi chơi; hiệu ứng là trang trí, không làm dừng lượt. Tứ quý và 4 đôi thông vẫn dùng thông báo cũ. Browser không hỗ trợ VP9 hoặc bật giảm chuyển động vẫn thấy thông báo điểm chặt heo.
