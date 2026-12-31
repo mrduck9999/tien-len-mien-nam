@@ -1,3 +1,6 @@
+import {motoCommit,motoSha256,motoHTML} from '../worker/games/moto-release.js';
+import {HUB_VERSION} from '../worker/shared/release.js';
+import {createHash} from 'node:crypto';
 // Optional real Chrome smoke. Uses a fresh profile and in-memory SQLite only.
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -34,12 +37,17 @@ try{
  const t=await newTab('moto');
  await t.wait("document.querySelector('nav a[aria-current=page]').getAttribute('href')==='/moto' && track.options.length===4 && race.width>100 && typeof MotoRace==='object'");
  assert.equal(await t.ev("document.querySelectorAll('nav a').length"),5);
- assert.equal(await t.ev("document.querySelector('meta[name=moto-source-commit]').content"),'e221b8bd200715fe3bd483183751c662c610d495');
+ assert.equal(await t.ev("document.querySelector('meta[name=moto-source-commit]').content"),motoCommit);
+ assert.equal(await t.ev("document.querySelector('.hub-version').textContent"),HUB_VERSION);
+ assert.equal(createHash('sha256').update(motoHTML).digest('hex'),motoSha256);
+ assert.ok(motoHTML.includes('sceneryTravel=meters=>meters*4'));
  await t.ev("document.getElementById('sound').click();document.getElementById('setup').requestSubmit()");
  await t.wait("!hud.hidden && count.hidden");
  await t.rpc('Input.dispatchKeyEvent',{type:'keyDown',code:'KeyW',key:'w',windowsVirtualKeyCode:87});
- await delay(900);
- assert.ok(await t.ev("Number(speed.textContent)>10"),'actual keyboard acceleration');
+ await delay(2200);
+ const fpsSpeed=await t.ev("Number(speed.textContent)");assert.ok(fpsSpeed>20,'actual keyboard acceleration '+fpsSpeed);
+ const sample=await t.ev("({speed:Number(speed.textContent),time:document.getElementById('time').textContent,gear:document.getElementById('rpm').textContent})");console.log('Live UI acceleration at ~2.2s full throttle',sample);
+
  await t.rpc('Input.dispatchKeyEvent',{type:'keyUp',code:'KeyW',key:'w',windowsVirtualKeyCode:87});
  await t.rpc('Input.dispatchKeyEvent',{type:'keyDown',code:'KeyP',key:'p',windowsVirtualKeyCode:80});await t.rpc('Input.dispatchKeyEvent',{type:'keyUp',code:'KeyP',key:'p',windowsVirtualKeyCode:80});await t.wait("!pausePanel.hidden");
  await t.rpc('Emulation.setDeviceMetricsOverride',{width:412,height:840,deviceScaleFactor:1,mobile:true});await t.rpc('Page.reload');await t.wait("!menu.hidden&&race.clientWidth>300");

@@ -1,3 +1,4 @@
+import {HUB_VERSION} from '../worker/shared/release.js';
 // Optional real Chrome smoke. Uses a fresh profile and in-memory SQLite only.
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -77,7 +78,7 @@ try{
  console.log('Chrome solo: reduced-motion fallback stays black, actual Hint/Play triggers pause; bots do not progress until cinematic ends.');
  const extra=await newTab('?qaExtra=1');await extra.ev("document.getElementById('solo').click()");
  await extra.wait("!clock.hidden && clockTime.textContent.includes('15') && document.querySelectorAll('#hand .chosen').length===8 && !play.disabled");
- assert.equal(await extra.ev("document.querySelector('.hub-version').textContent"),'v8.0.0');
+ assert.equal(await extra.ev("document.querySelector('.hub-version').textContent"),HUB_VERSION);
  await extra.ev("window.__realNow=Date.now;Date.now=()=>window.__realNow()+16000");
  await extra.wait("document.getElementById('history').textContent.includes('hết giờ') || document.getElementById('history').textContent.includes('tự bỏ lượt')");
  await extra.ev("Date.now=window.__realNow");

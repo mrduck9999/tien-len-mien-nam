@@ -1,4 +1,4 @@
-# AnhemBanker · Game Hub (Giaitri v8.0.0)
+# AnhemBanker · Game Hub (Giaitri v8.0.1)
 
 Năm tab độc lập: [Tiến Lên](/), [Cờ cá ngựa](/ludo), [Cờ vua](/chess), [Cờ tướng](/xiangqi), [Moto Rush](/moto). Chơi giải trí bằng điểm; không có tiền cược. Bản online: https://giaitri.anhembanker.workers.dev/.
 
@@ -14,7 +14,7 @@ Hiệu ứng chặt heo: màn đen 1,1 giây đồng bộ + video VP9 alpha 8 gi
 - worker/index.js: router; worker/shared/release.js: số version hiển thị mọi tab.
 - worker/games/tien-len/{engine,api,client,page,reaction-media,three-pairs-media}.js: luật, tính điểm, API, UI, ảnh và video riêng.
 - worker/games/{chess,xiangqi,ludo}.js: luật, bot, bàn cờ; worker/shared/{navigation,board-page,board-client,rooms}.js: giao diện/phòng/chat.
-- Moto Rush source gốc riêng tại https://github.com/mrduck9999/moto-rush-offline (private). Web lưu release HTML từ commit cụ thể trong worker/games/moto-release.js, wrapper moto-page.js; không gọi GitHub lúc chơi. Để cập nhật: clone/pull repo Moto, node tests.cjs và node build-offline.cjs, commit/push source/HTML, chạy node scripts/sync-moto.mjs <checkout> <commit> ở GameHub rồi test/build/push/deploy. Phiên bản online vẫn pin commit e221b8bd200715fe3bd483183751c662c610d495. Bốn đường đua, 1 người + 5 bot, lưu kỷ lục trình duyệt.
+- Moto Rush source gốc riêng tại https://github.com/mrduck9999/moto-rush-offline (private). Web lưu release HTML từ commit cụ thể trong worker/games/moto-release.js, wrapper moto-page.js; không gọi GitHub lúc chơi. Để cập nhật: clone/pull repo Moto, node tests.cjs và node build-offline.cjs, commit/push source/HTML, chạy node scripts/sync-moto.mjs <checkout> <commit> ở GameHub rồi test/build/push/deploy. Phiên bản online vẫn pin commit d12d7d777dac0cc99558020cff7527318fad6705. Bốn đường đua, 1 người + 5 bot, lưu kỷ lục trình duyệt.
 
 ## Kiểm thử và triển khai
 
