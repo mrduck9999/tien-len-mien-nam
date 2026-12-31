@@ -3,6 +3,9 @@ import worker,{Engine,view} from '../worker/index.js';
 import {db} from './local-db.mjs';
 import {ordinaryDeck,withDeck} from './test-deal.mjs';
 const E=Engine();
+// Simulate waiting through cinematic windows in long-running game scenarios.
+let virtualNow=Date.now();Date.now=()=>virtualNow;
+const afterCinema=g=>Math.max(virtualNow,g?.chop?.cinemaEnd||0);
 // Existing regression scenarios exercise ordinary play, while instant-win.test.mjs uses exact auto-win deals.
 const startOrdinary=(...args)=>withDeck(ordinaryDeck(),()=>E.start(...args));
 let count=0;
@@ -40,11 +43,11 @@ let g=seats[0].body.game, rev=seats[0].body.rev;
 a((await call('move',{code,rev,cards:[0],pass:false},p[(g.turn+1)%4])).status===400,'reject wrong turn');
 a((await call('move',{code,rev:rev-1,cards:[0],pass:false},p[g.turn])).status===400,'reject stale revision');
 let step=0;while(g.winner===null&&step++<1000){
- let i=g.turn, s=(await call('state?code='+code,null,p[i])).body;
+ virtualNow=afterCinema(g);let i=g.turn, s=(await call('state?code='+code,null,p[i])).body;
  let cards=E.suggest(s.game,i); let m=await call('move',{code,rev:s.rev,cards:cards||[],pass:!cards},p[i]);
  a(m.status===200,'valid online move: '+JSON.stringify(m.body));g=m.body.game;
 }
-a(g.winner!==null,'multiplayer match completes');a((await call('start',{code},p[0])).status===200,'rematch');
+virtualNow=afterCinema(g);a(g.winner!==null,'multiplayer match completes');a((await call('start',{code},p[0])).status===200,'rematch');
 let next=(await call('state?code='+code,null,p[0])).body.game;a(next.turn===g.winner&&next.round===2,'winner leads rematch');
 let html=await worker.fetch(new Request('https://local.test/'),env);a(html.status===200&&(await html.text()).includes('Tạo phòng'),'web entry');
 console.log(count+' checks passed, '+step+' four-seat API moves');
@@ -102,6 +105,7 @@ a((await call('slots',{code:c3,action:'open'},t3)).status===400,'no seat edits d
 let now3=Date.now;let fake3=now3();Date.now=()=>fake3;
 try{let last=(await call('state?code='+c3,null,t3)).body;let moves=0,botMoves=0;
  while(last.game.winner===null&&moves++<1000){
+  fake3=Math.max(fake3,last.game.chop?.cinemaEnd||0);
   const i=last.game.turn;
   if(last.players[i].bot){let priorRev=last.gameRev;fake3+=1000;last=(await call('state?code='+c3,null,t3)).body;a(last.gameRev===priorRev+1,'bot progressed on authorized poll with timeout disabled');botMoves++;}
   else{let token=i===0?t3:human.token,q=(await call('state?code='+c3,null,token)).body;const cards=E.suggest(q.game,i);let m=await call('move',{code:c3,gameRev:q.gameRev,cards:cards||[],pass:!cards},token);a(m.status===200,'mixed room human move');last=m.body;}
@@ -143,8 +147,8 @@ let rc=sr.body.code,rt=sr.body.token;let jf=await call('join',{code:rc,name:'Sco
 a((await call('create',{name:'bad',blackPoints:-1,redPoints:7})).status===400,'reject negative chop setting');
 a((await call('create',{name:'bad',blackPoints:1,redPoints:101})).status===400,'reject excessive chop setting');
 await call('slots',{code:rc,action:'close'},rt);await call('slots',{code:rc,action:'close'},rt);let rg=await call('start',{code:rc},rt);a(rg.body.game.rules.black===3&&rg.body.game.rules.red===7,'round rule snapshot');let g2=rg.body.game,act=0;
-while(g2.winner===null&&act++<1000){let t=g2.turn===0?rt:jf.body.token,b=(await call('state?code='+rc,null,t)).body;let cards=E.suggest(b.game,b.you);let mv=await call('move',{code:rc,gameRev:b.gameRev,cards:cards||[],pass:!cards},t);a(mv.status===200,'ranked online move');g2=mv.body.game;}
-a(g2.winner!==null&&g2.placements.every(Boolean),'two seat cumulative ranked');let rr=(await call('start',{code:rc},rt)).body.game;a(rr.scores.join(',')===g2.scores.join(',')&&rr.roundPoints.every(n=>n===0),'live scores carry exact');
+while(g2.winner===null&&act++<1000){virtualNow=afterCinema(g2);let t=g2.turn===0?rt:jf.body.token,b=(await call('state?code='+rc,null,t)).body;let cards=E.suggest(b.game,b.you);let mv=await call('move',{code:rc,gameRev:b.gameRev,cards:cards||[],pass:!cards},t);a(mv.status===200,'ranked online move');g2=mv.body.game;}
+virtualNow=afterCinema(g2);a(g2.winner!==null&&g2.placements.every(Boolean),'two seat cumulative ranked');let rr=(await call('start',{code:rc},rt)).body.game;a(rr.scores.join(',')===g2.scores.join(',')&&rr.roundPoints.every(n=>n===0),'live scores carry exact');
 console.log('Total '+count+' checks passed including trick reset, four ranks, whites and configured chop points');
 let history=[],base=[0,0,0,0],expected=[0,0,0,0],previous=null;
 for(let j=1;j<=6;j++){
@@ -176,13 +180,14 @@ for(const n of [2,3,4])for(const show of [true,false]){
  all.forEach(v=>verifyCounts(v,show,'initial each seat'));a(all.every(v=>v.body.game.counts[v.body.you]===13),'own initial 13');
  let moves=0;
  while(all[0].body.game.winner===null&&moves++<1000){
+  virtualNow=afterCinema(all[0].body.game);
   const i=all[0].body.game.turn,v=all[i].body,hand=v.game.hands[i],cards=E.suggest(v.game,i);
   const m=await call('move',{code:c,gameRev:v.gameRev,cards:cards||[],pass:!cards,showOpponentCounts:!show},ts[i]);verifyCounts(m,show,'move');a(m.body.game.counts[i]===hand.length-(cards?.length||0),'own count updated');
   all=await read();all.forEach(v=>verifyCounts(v,show,'poll each seat'));
   if(show)a(all.every(v=>v.body.game.counts.every((x,j)=>x===all[j].body.game.hands[j].length)),'visible exact per seat');
  }
  a(all[0].body.game.winner!==null&&all[0].body.game.scoreHistory.length===1,'count option preserves complete scoring');
- const rematch=await call('start',{code:c,showOpponentCounts:!show},ts[0]);verifyCounts(rematch,show,'rematch');a(rematch.body.game.round===2,'rule persists across rounds');
+ virtualNow=afterCinema(all[0].body.game);const rematch=await call('start',{code:c,showOpponentCounts:!show},ts[0]);verifyCounts(rematch,show,'rematch');a(rematch.body.game.round===2,'rule persists across rounds');
  all=await read();all.forEach(v=>verifyCounts(v,show,'rematch poll'));
 }
 for(const bad of [null,'false',0,1,[],{}])a((await call('create',{name:'Bad option',showOpponentCounts:bad})).status===400,'reject nonboolean count setting');
@@ -197,6 +202,7 @@ const originalClock=Date.now;let bcTime=originalClock();Date.now=()=>bcTime;
 try{
  let info=await call('state?code='+bc,null,bt),n=0,botCount=0;
  while(info.body.game.winner===null&&n++<1000){
+  bcTime=Math.max(bcTime,info.body.game.chop?.cinemaEnd||0);
   if(info.body.game.turn===0){const v=info.body,x=E.suggest(v.game,0);info=await call('move',{code:bc,gameRev:v.gameRev,cards:x||[],pass:!x},bt)}
   else{bcTime+=1000;info=await call('state?code='+bc,null,bt);botCount++;}
   verifyCounts(info,false,'hidden bot progress');

@@ -16,8 +16,11 @@ function botTurn(s){return !!(s.g&&s.g.winner===null&&s.players[s.g.turn]?.bot)}
 function chopValue(raw,defaultValue){if(raw===undefined||raw===null||raw==='')return defaultValue;const n=Number(raw);if(!Number.isInteger(n)||n<0||n>100)throw Error('Điểm chặt heo phải là số nguyên 0–100.');return n;}
 function countVisibility(raw){if(raw===undefined)return true;if(typeof raw!=='boolean')throw Error('Tùy chọn hiện số lá đối phương không hợp lệ.');return raw;}
 function seconds(raw){if(raw===undefined||raw===null||raw==='')return 30;const n=Number(raw);if(!Number.isInteger(n)||(n!==0&&(n<10||n>180)))throw Error('Thời gian phải là 10–180 giây hoặc 0 (không giới hạn).');return n;}
-function setDeadline(s,now=Date.now()){s.botDueAt=botTurn(s)?now+800:null;s.deadline=s.g&&s.g.winner===null&&!botTurn(s)&&s.timeoutSeconds>0?now+s.timeoutSeconds*1000:null;}
-function expired(s,now=Date.now()){return !!(s.g&&s.g.winner===null&&(botTurn(s)?(!s.botDueAt||now>=s.botDueAt):(s.timeoutSeconds>0&&s.deadline&&now>=s.deadline)))}
+// The authoritative event is persisted in the same CAS write as played cards and score.
+function cinemaEnd(s){return s.g?.chop?.round===s.g?.round?(s.g?.chop?.cinemaEnd||0):0;}
+function cinemaActive(s,now=Date.now()){return cinemaEnd(s)>now;}
+function setDeadline(s,now=Date.now()){const base=Math.max(now,cinemaEnd(s));s.botDueAt=botTurn(s)?base+800:null;s.deadline=s.g&&s.g.winner===null&&!botTurn(s)&&s.timeoutSeconds>0?base+s.timeoutSeconds*1000:null;}
+function expired(s,now=Date.now()){return !!(!cinemaActive(s,now)&&s.g&&s.g.winner===null&&(botTurn(s)?(!s.botDueAt||now>=s.botDueAt):(s.timeoutSeconds>0&&s.deadline&&now>=s.deadline)))}
 function timeoutMove(s,now=Date.now()){
  if(!expired(s,now))return false;const g=s.g,i=g.turn;
  if(botTurn(s)){const a=E.suggest(g,i,true);E.move(g,i,a||[],!a,false);}
@@ -91,6 +94,7 @@ async function api(req,env){
     return;
    }
    if(path==='/api/leave'){if(s.g)throw Error('Ván đang chơi, bạn có thể nối lại bằng tab này.');s.players.splice(i,1);normalizeHost(s);return}
+   if((path==='/api/start'||path==='/api/move')&&cinemaActive(s))throw Error('Đang chiếu hiệu ứng chặt heo, vui lòng chờ.');
    if(path==='/api/start'){if(i!==0||!canStart(s))throw Error('Cần 2–4 người hoặc bot, và mọi ghế còn trống phải được đóng.');if(s.g&&s.g.winner===null)throw Error('Ván đang diễn ra.');const prior=s.g; s.g=E.start(s.players.map(playerView),prior?prior.winner:null,prior?E.totals(prior):null,s.rules||prior?.rules||{black:1,red:2},prior?.scoreHistory||[],prior?prior.round+1:1);s.gameRev=(s.gameRev||0)+1;setDeadline(s);return}
    if(!s.g)throw Error('Chưa bắt đầu ván.');
    if(timeoutMove(s))return;
