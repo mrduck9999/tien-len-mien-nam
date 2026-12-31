@@ -32,7 +32,7 @@ export function Engine(){
  }
  function scoreState(g){
   const n=g.players.length;
-  g.scoreHistory??=[];g.placements??=Array(n).fill(null);g.rankPoints??=Array(n).fill(0);g.chopPoints??=Array(n).fill(0);g.rotPoints??=Array(n).fill(0);g.scoreAdjustment??=Array(n).fill(0);g.rotPaid??=[];g.baseScores??=Array(n).fill(0);g.rules=normalizeRules(g.rules);g.firstWinner??=null;g.extra??=[];g.passed??=[];g.trickChops??=[];g.trickValue??=comboValue(g.table||[],g.rules);
+  g.scoreHistory??=[];g.placements??=Array(n).fill(null);g.rankPoints??=Array(n).fill(0);g.chopPoints??=Array(n).fill(0);g.rotPoints??=Array(n).fill(0);g.scoreAdjustment??=Array(n).fill(0);g.rotPaid??=[];g.rankReactions??=[];g.baseScores??=Array(n).fill(0);g.rules=normalizeRules(g.rules);g.firstWinner??=null;g.extra??=[];g.passed??=[];g.trickChops??=[];g.trickValue??=comboValue(g.table||[],g.rules);
  }
  function active(g,i){return !g.placements?.[i]&&g.hands[i]?.length>0}
  function isExtra(g,i=g.turn){return !!g.extra?.includes(i)}
@@ -71,10 +71,25 @@ export function Engine(){
    const event=g.history.findLast(h=>h.finish&&h.i===i);if(event)event.points=points;
   }
  }
+ // Visual-only rank events are awarded once and persisted, for server and serialized solo Engine.
+ function queueRankReaction(g,i,r){
+  if(r!==1&&r!==g.players.length)return;
+  g.rankReactions??=[];
+  if(g.rankReactions.some(v=>v.round===g.round&&v.seat===i))return;
+  const at=Math.max(Date.now(),g.chop?.round===g.round?g.chop.cinemaEnd||0:0,g.reaction?.round===g.round?g.reaction.until||0:0);
+  const won=r===1,image=won?(Math.random()<.5?'smile_1':'smile_2'):'sos_1';
+  g.rankReactions.push({seq:g.seq,round:g.round,seat:i,kind:won?'rank-win':'rank-last',image,at,until:at+3400});
+ }
+ function pauseRankReactions(g,now,resume){
+  for(const v of g.rankReactions||[]){
+   if(v.round!==g.round||v.until<=now)continue;
+   const remaining=v.until-Math.max(now,v.at);v.at=Math.max(v.at,resume);v.until=v.at+remaining;
+  }
+ }
  function rankSeat(g,i,r,white=false){
   if(g.placements[i])return;
   g.placements[i]={rank:r,white,points:0};
-  g.history.push({finish:true,i,rank:r,white,points:0});
+  g.history.push({finish:true,i,rank:r,white,points:0});queueRankReaction(g,i,r);
  }
  function nextRank(g){return g.placements.filter(p=>p&&!p.white).length+1}
  function totals(g){scoreState(g);return g.baseScores.map((p,i)=>p+g.rankPoints[i]+g.chopPoints[i]+g.rotPoints[i]+g.scoreAdjustment[i])}
@@ -95,14 +110,14 @@ export function Engine(){
   }
   if(winner>=0){
    g.instantWin=reason;g.winner=winner;g.firstWinner=winner;g.turn=winner;g.first=false;
-   for(let j=0;j<n;j++){const won=j===winner,points=g.rules.black===0?0:2*g.rules.black*(won?n-1:-1);g.placements[j]={rank:won?1:n,white:false,instant:true,points};g.rankPoints[j]=points;g.history.push({finish:true,i:j,rank:won?1:n,white:false,instant:true,points});}
+   for(let j=0;j<n;j++){const won=j===winner,points=g.rules.black===0?0:2*g.rules.black*(won?n-1:-1);g.placements[j]={rank:won?1:n,white:false,instant:true,points};g.rankPoints[j]=points;g.history.push({finish:true,i:j,rank:won?1:n,white:false,instant:true,points});queueRankReaction(g,j,won?1:n);}
    finishLedger(g);
   }return g;
  }
  function start(players,prev=null,baseScores=null,rules=null,scoreHistory=[],round=(scoreHistory.at(-1)?.round||0)+1){
   if(players.length<2||players.length>4)throw Error('B\u00e0n c\u1ea7n t\u1eeb 2 \u0111\u1ebfn 4 gh\u1ebf.');
   const d=shuffle(),hands=players.map((_,i)=>sort(d.slice(i*13,i*13+13))),firstCard=Math.min(...hands.flat()),n=players.length;
-  return settleInitial({players,hands,turn:prev===null?hands.findIndex(h=>h.includes(firstCard)):prev,first:prev===null,firstCard,table:[],last:-1,passed:[],extra:[],trickValue:0,trickChops:[],winner:null,firstWinner:null,history:[],round,seq:0,chop:null,reaction:null,instantWin:null,scoreHistory:scoreHistory.slice(),placements:Array(n).fill(null),rankPoints:Array(n).fill(0),chopPoints:Array(n).fill(0),rotPoints:Array(n).fill(0),scoreAdjustment:Array(n).fill(0),rotPaid:[],baseScores:baseScores?.slice(0,n)||Array(n).fill(0),rules:normalizeRules(rules)});
+  return settleInitial({players,hands,turn:prev===null?hands.findIndex(h=>h.includes(firstCard)):prev,first:prev===null,firstCard,table:[],last:-1,passed:[],extra:[],trickValue:0,trickChops:[],winner:null,firstWinner:null,history:[],round,seq:0,chop:null,reaction:null,rankReactions:[],instantWin:null,scoreHistory:scoreHistory.slice(),placements:Array(n).fill(null),rankPoints:Array(n).fill(0),chopPoints:Array(n).fill(0),rotPoints:Array(n).fill(0),scoreAdjustment:Array(n).fill(0),rotPaid:[],baseScores:baseScores?.slice(0,n)||Array(n).fill(0),rules:normalizeRules(rules)});
  }
  function move(g,i,cards,pass=false,auto=false){
   scoreState(g);
@@ -137,6 +152,7 @@ export function Engine(){
     const cinemaStart=at+1100,cinemaEnd=cinemaStart+(kind==='three-pairs'?8000:2300);
     g.chop={seq:g.seq,round:g.round,i,victim:prevOwner,points,text:chop,at,kind,cinemaStart,cinemaEnd,pig,counter:!!revenge};
     g.reaction={seq:g.seq,round:g.round,actor:i,target:prevOwner,kind:revenge?'counter':'chop',at:cinemaEnd,until:cinemaEnd+3400};
+    pauseRankReactions(g,at,g.reaction.until);
     // Previously passed seats receive one restricted opportunity per chop.
     g.extra=g.passed.filter(j=>j!==i&&active(g,j));
    }

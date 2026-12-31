@@ -10,6 +10,47 @@ function closed(s){return Math.max(0,Math.min(4-s.players.length,s.closedSlots||
 function openSlots(s){return 4-s.players.length-closed(s)}
 function canStart(s){return s.players.length>=2&&openSlots(s)===0}
 function playerView(p){return {name:p.name,bot:!!p.bot}}
+const QUEUE_TTL=90000,QUEUE_HEARTBEAT=15000,HOST_HEARTBEAT=30000,DIRECTORY_TTL=300000;
+function listed(s){return s.listed===true}
+function locked(s){return !!s.passwordKey}
+function validCode(c){return /^[A-Z2-9]{6}$/.test(c)}
+function botCount(s){return s.players.filter(p=>p.bot).length}
+function activeWaiters(s,now=Date.now()){return (s.waiters||[]).filter(w=>w.heartbeat>now-QUEUE_TTL)}
+function waitingView(s,t,rev){const list=activeWaiters(s),i=list.findIndex(w=>w.token===t);if(i<0||!s.g||!listed(s)||locked(s)||i>=botCount(s))return null;return {waiting:true,code:s.code,rev,serverNow:Date.now(),queuePosition:i+1,queueCount:list.length,replaceableBots:botCount(s),roomStatus:s.g.winner===null?'playing':'between',expiresAt:list[i].heartbeat+QUEUE_TTL}}
+function passwordInput(raw){if(raw===undefined||raw===null||raw==='')return '';if(typeof raw!=='string'||raw.length>64||new TextEncoder().encode(raw).length>256)throw Error('M\u1eadt kh\u1ea9u t\u1ed1i \u0111a 64 k\u00fd t\u1ef1.');return raw;}
+const hex=a=>Array.from(a,b=>b.toString(16).padStart(2,'0')).join('');
+async function passwordDigest(password,salt){const input=new TextEncoder().encode(password),key=await crypto.subtle.importKey('raw',input,'PBKDF2',false,['deriveBits']);return hex(new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new Uint8Array(salt.match(/../g).map(x=>parseInt(x,16))),iterations:100000},key,256)))}
+async function passwordRecord(raw){const password=passwordInput(raw);if(!password)return null;const salt=hex(crypto.getRandomValues(new Uint8Array(16)));return {salt,hash:await passwordDigest(password,salt)}}
+function hashEqual(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
+async function directory(db,now=Date.now()){
+ // Select only public metadata, not room state, players, hands, tokens or password hashes.
+ const sql=`SELECT code,json_array_length(state,'$.players') AS seats,
+  COALESCE(json_extract(state,'$.closedSlots'),0) AS closedSlots,
+  CASE WHEN json_type(state,'$.passwordKey')='object' THEN 1 ELSE 0 END AS locked,
+  CASE WHEN COALESCE(json_type(state,'$.g'),'null')='null' THEN 'lobby' WHEN json_type(state,'$.g.winner')='null' THEN 'playing' ELSE 'between' END AS status,
+  (SELECT count(*) FROM json_each(rooms.state,'$.players') p WHERE json_extract(p.value,'$.bot')=1) AS bots,
+  (SELECT count(*) FROM json_each(rooms.state,'$.waiters') q WHERE json_extract(q.value,'$.heartbeat')>?) AS queued
+  FROM rooms WHERE length(code)=6 AND updated>=? AND json_extract(state,'$.listed')=1
+   AND COALESCE(json_extract(state,'$.hostSeen'),updated)>=?
+  ORDER BY updated DESC,code LIMIT 50`;
+ const {results}=await db.prepare(sql).bind(now-QUEUE_TTL,now-DIRECTORY_TTL,now-DIRECTORY_TTL).all();
+ return results.filter(r=>validCode(r.code)&&r.seats>=1&&r.seats<=4).map(r=>{
+  const open=Math.max(0,4-r.seats-Math.max(0,Math.min(4-r.seats,r.closedSlots))),queued=Math.min(r.bots,r.queued);
+  const action=r.locked?'locked':r.status==='lobby'?(open>0?'join':'full'):(r.bots>queued?'queue':'full');
+  return {code:r.code,seats:r.seats,bots:r.bots,open,queued,status:r.status,locked:!!r.locked,action}
+ });
+}
+function replaceQueuedBots(s,now=Date.now()){
+ s.waiters=activeWaiters(s,now);
+ if(!s.g||s.g.winner===null||cinemaActive(s,now)||!listed(s)||locked(s))return 0;
+ const seats=s.players.flatMap((p,i)=>p.bot?[i]:[]),n=Math.min(seats.length,s.waiters.length);
+ if(!n)return 0;
+ // Store only a bounded, server-only completed scoreboard. No cards, tokens or passwords.
+ const prior=s.g;s.lastRoster={at:now,players:prior.players.map(playerView),scores:E.totals(prior),rounds:prior.round,scoreHistory:(prior.scoreHistory||[]).slice(-100),truncated:(prior.scoreHistory||[]).length>100};
+ for(let k=0;k<n;k++){const q=s.waiters[k];s.players[seats[k]]={name:q.name,token:q.token}}
+ s.waiters=s.waiters.slice(n);
+ return n;
+}
 function normalizeHost(s){if(!s.players.some(p=>!p.bot)){s.players=[];return;}const h=s.players.findIndex(p=>!p.bot);if(h>0){const p=s.players.splice(h,1)[0];s.players.unshift(p)}}
 function botTurn(s){return !!(s.g&&s.g.winner===null&&s.players[s.g.turn]?.bot)}
 
@@ -32,15 +73,18 @@ function timeoutMove(s,now=Date.now()){
 }
 function view(state,t,rev){
  const i=seat(state,t);if(i<0)return null;
- const g=state.g;if(g)E.scoreState(g);const stored=g?.rules||state.rules||{},rules=options(stored);return {rev,rules,gameRev:state.gameRev??0,serverNow:Date.now(),timeoutSeconds:state.timeoutSeconds??0,turnSeconds:turnSeconds(state),deadline:state.deadline??null,chat:state.chat||[],code:state.code,you:i,host:i===0,players:state.players.map(playerView),closedSlots:closed(state),openSlots:openSlots(state),canStart:canStart(state),game:g?{players:g.players.map(playerView),hands:g.hands.map((h,j)=>j===i?h:[]),counts:g.hands.map((h,j)=>j===i||rules.showOpponentCounts?h.length:null),turn:g.turn,first:g.first,firstCard:g.firstCard??0,table:g.table,last:g.last,passed:g.passed,extra:g.extra||[],extraTurn:E.isExtra(g),winner:g.winner,firstWinner:g.firstWinner,instantWin:g.instantWin||null,placements:g.placements,rankPoints:g.rankPoints,chopPoints:g.chopPoints,rotPoints:g.rotPoints||g.players.map(()=>0),scoreAdjustment:g.scoreAdjustment||g.players.map(()=>0),scores:E.totals(g),roundPoints:E.deltas(g),scoreHistory:g.scoreHistory,rules,round:g.round,seq:g.seq||0,chop:g.chop||null,reaction:g.reaction||null,history:g.history.slice(-12)}:null};
+ const g=state.g;if(g)E.scoreState(g);const stored=g?.rules||state.rules||{},rules=options(stored);return {rev,rules,gameRev:state.gameRev??0,serverNow:Date.now(),timeoutSeconds:state.timeoutSeconds??0,turnSeconds:turnSeconds(state),deadline:state.deadline??null,chat:state.chat||[],code:state.code,you:i,host:i===0,players:state.players.map(playerView),closedSlots:closed(state),openSlots:openSlots(state),canStart:canStart(state),listed:listed(state),locked:locked(state),queueCount:activeWaiters(state).length,rosterReset:state.rosterReset||null,game:g?{players:g.players.map(playerView),hands:g.hands.map((h,j)=>j===i?h:[]),counts:g.hands.map((h,j)=>j===i||rules.showOpponentCounts?h.length:null),turn:g.turn,first:g.first,firstCard:g.firstCard??0,table:g.table,last:g.last,passed:g.passed,extra:g.extra||[],extraTurn:E.isExtra(g),winner:g.winner,firstWinner:g.firstWinner,instantWin:g.instantWin||null,placements:g.placements,rankPoints:g.rankPoints,chopPoints:g.chopPoints,rotPoints:g.rotPoints||g.players.map(()=>0),scoreAdjustment:g.scoreAdjustment||g.players.map(()=>0),scores:E.totals(g),roundPoints:E.deltas(g),scoreHistory:g.scoreHistory,rules,round:g.round,seq:g.seq||0,chop:g.chop||null,reaction:g.reaction||null,rankReactions:g.rankReactions||[],history:g.history.slice(-12)}:null};
 }
-async function readRoom(db,c){const row=await db.prepare('SELECT state,rev,updated FROM rooms WHERE code=?').bind(c).first();if(!row||Date.now()-row.updated>86400000)return null;return {state:JSON.parse(row.state),rev:row.rev}}
+async function readRoom(db,c){const row=await db.prepare('SELECT state,rev,updated FROM rooms WHERE code=?').bind(c).first();if(!row||Date.now()-row.updated>86400000)return null;return {state:JSON.parse(row.state),rev:row.rev,updated:row.updated}}
 async function mutate(db,c,fn){for(let tries=0;tries<5;tries++){const row=await readRoom(db,c);if(!row)throw Error('Phòng không tồn tại hoặc đã hết hạn.');const result=fn(row.state,row.rev);const w=await db.prepare('UPDATE rooms SET state=?,rev=rev+1,updated=? WHERE code=? AND rev=?').bind(JSON.stringify(row.state),Date.now(),c,row.rev).run();if(w.meta.changes===1)return {state:row.state,rev:row.rev+1,result};}throw Error('Có lượt mới vừa diễn ra. Hãy thử lại.')}
 async function advanceRoom(db,c,t){
  for(let tries=0;tries<5;tries++){
   const row=await readRoom(db,c);
-  if(!row||seat(row.state,t)<0||!expired(row.state))return row;
-  timeoutMove(row.state);
+  if(!row)return row;const i=seat(row.state,t),now=Date.now();
+  if(i<0)return row;
+  const heartbeat=i===0&&listed(row.state)&&now-(row.state.hostSeen||0)>=HOST_HEARTBEAT;
+  const timed=expired(row.state,now);if(!heartbeat&&!timed)return row;
+  if(heartbeat)row.state.hostSeen=now;if(timed)timeoutMove(row.state,now);
   const w=await db.prepare('UPDATE rooms SET state=?,rev=rev+1,updated=? WHERE code=? AND rev=?').bind(JSON.stringify(row.state),Date.now(),c,row.rev).run();
   if(w.meta.changes===1)return {state:row.state,rev:row.rev+1};
  }
@@ -50,25 +94,58 @@ async function api(req,env){
  const url=new URL(req.url),path=url.pathname;
  if(!env.DB)return json({error:'Máy chủ phòng chưa sẵn sàng.'},503);
  try{
+  if(req.method==='GET'&&path==='/api/rooms')return json({rooms:await directory(env.DB)});
   if(req.method==='GET'&&path==='/api/state'){
-   const t=req.headers.get('authorization')?.replace(/^Bearer /,'')||'';const row=await advanceRoom(env.DB,(url.searchParams.get('code')||'').toUpperCase(),t);if(!row)return json({error:'Phòng đã hết hạn.'},404);
-   const v=view(row.state,t,row.rev);return v?json(v):json({error:'Không có quyền vào phòng.'},403);
+   const t=req.headers.get('authorization')?.replace(/^Bearer /,'')||'',c=(url.searchParams.get('code')||'').toUpperCase();
+   if(!validCode(c))return json({error:'M\u00e3 ph\u00f2ng g\u1ed3m 6 k\u00fd t\u1ef1.'},400);
+   let row=await advanceRoom(env.DB,c,t);if(!row)return json({error:'Phòng đã hết hạn.'},404);
+   let v=view(row.state,t,row.rev);if(v)return json(v);
+   const waiting=waitingView(row.state,t,row.rev);
+   if(waiting){
+    const q=activeWaiters(row.state).find(w=>w.token===t);
+    if(Date.now()-q.heartbeat>=QUEUE_HEARTBEAT){
+     row=await mutate(env.DB,c,s=>{if(seat(s,t)>=0)return;s.waiters=activeWaiters(s);const w=s.waiters.find(w=>w.token===t);if(w)w.heartbeat=Date.now()});
+     v=view(row.state,t,row.rev)||waitingView(row.state,t,row.rev);
+    }else v=waiting;
+   }
+   return v?json(v):json({error:'Không có quyền vào phòng.'},403);
   }
   if(req.method!=='POST')return json({error:'Không hỗ trợ.'},405);
   if(Number(req.headers.get('content-length')||0)>4096)return json({error:'Yêu cầu quá lớn.'},413);
   const b=await req.json(),t=req.headers.get('authorization')?.replace(/^Bearer /,'')||'';
   if(path==='/api/create'){
-   const p={name:cleanName(b.name),token:token()},timeoutSeconds=seconds(b.timeoutSeconds),rules=options({blackPoints:b.blackPoints,rot:b.rot,stackChops:b.stackChops,pairTwoChop:b.pairTwoChop,showOpponentCounts:b.showOpponentCounts});
-   for(let a=0;a<8;a++){let c=code(),s={code:c,players:[p],g:null,timeoutSeconds,rules,deadline:null,gameRev:0,chat:[],chatSeq:0,closedSlots:0,botDueAt:null};let w=await env.DB.prepare('INSERT OR IGNORE INTO rooms(code,rev,state,updated) VALUES(?,0,?,?)').bind(c,JSON.stringify(s),Date.now()).run();if(w.meta.changes===1){return json({token:p.token,...view(s,p.token,0)})}}
+   const p={name:cleanName(b.name),token:token()},timeoutSeconds=seconds(b.timeoutSeconds),rules=options({blackPoints:b.blackPoints,rot:b.rot,stackChops:b.stackChops,pairTwoChop:b.pairTwoChop,showOpponentCounts:b.showOpponentCounts}),publicList=countVisibility(b.listed),passwordKey=await passwordRecord(b.password);
+   for(let a=0;a<8;a++){let c=code(),s={code:c,players:[p],g:null,timeoutSeconds,rules,deadline:null,gameRev:0,chat:[],chatSeq:0,closedSlots:0,botDueAt:null,listed:publicList,passwordKey,waiters:[],hostSeen:Date.now(),rosterReset:null};let w=await env.DB.prepare('INSERT OR IGNORE INTO rooms(code,rev,state,updated) VALUES(?,0,?,?)').bind(c,JSON.stringify(s),Date.now()).run();if(w.meta.changes===1){return json({token:p.token,...view(s,p.token,0)})}}
    throw Error('Không tạo được mã phòng. Hãy thử lại.');
   }
   const c=String(b.code||'').trim().toUpperCase();if(!/^[A-Z2-9]{6}$/.test(c))throw Error('Mã phòng gồm 6 ký tự.');
   if(path==='/api/join'){
-   const p={name:cleanName(b.name),token:token()};const r=await mutate(env.DB,c,s=>{if(s.g||openSlots(s)<=0)throw Error('Không còn ghế mở hoặc phòng đã bắt đầu.');s.players.push(p)});return json({token:p.token,...view(r.state,p.token,r.rev)});
+   // Expensive key derivation happens before CAS. The immutable key is checked again inside CAS.
+   const initial=await readRoom(env.DB,c);if(!initial)throw Error('Ph\u00f2ng kh\u00f4ng t\u1ed3n t\u1ea1i ho\u1eb7c \u0111\u00e3 h\u1ebft h\u1ea1n.');
+   if(b.directory===true&&(!listed(initial.state)||locked(initial.state)))return json({error:'Kh\u00f4ng th\u1ec3 tham gia ph\u00f2ng n\u00e0y t\u1eeb danh s\u00e1ch c\u00f4ng khai.'},403);
+   const initialKey=initial.state.passwordKey||null;
+   if(initialKey){
+    const password=passwordInput(b.password);
+    if(!password||!hashEqual(await passwordDigest(password,initialKey.salt),initialKey.hash))return json({error:'M\u1eadt kh\u1ea9u ph\u00f2ng kh\u00f4ng \u0111\u00fang.'},403);
+   }
+   const p={name:cleanName(b.name),token:token()};
+   const r=await mutate(env.DB,c,s=>{
+    if(b.directory===true&&(!listed(s)||locked(s)))throw Error('Kh\u00f4ng th\u1ec3 tham gia ph\u00f2ng n\u00e0y t\u1eeb danh s\u00e1ch c\u00f4ng khai.');
+    if(JSON.stringify(s.passwordKey||null)!==JSON.stringify(initialKey))throw Error('Ph\u00f2ng \u0111\u00e3 thay \u0111\u1ed5i. Th\u1eed l\u1ea1i.');
+    s.waiters=activeWaiters(s);
+    if(t&&seat(s,t)>=0)return t;const old=t&&s.waiters.find(w=>w.token===t);if(old){old.heartbeat=Date.now();return t}
+    if(!s.g){if(openSlots(s)<=0)throw Error('Kh\u00f4ng c\u00f2n gh\u1ebf m\u1edf.');s.players.push(p);return p.token}
+    if(!listed(s)||locked(s))throw Error('Ph\u00f2ng ri\u00eang \u0111\u00e3 b\u1eaft \u0111\u1ea7u. Kh\u00f4ng c\u00f3 h\u00e0ng ch\u1edd.');
+    if(botCount(s)<=s.waiters.length)throw Error('Kh\u00f4ng c\u00f2n gh\u1ebf bot tr\u1ed1ng \u0111\u1ec3 ch\u1edd v\u00e1n sau.');
+    s.waiters.push({...p,heartbeat:Date.now()});return p.token;
+   });
+   const joined=view(r.state,r.result,r.rev)||waitingView(r.state,r.result,r.rev);
+   if(!joined)throw Error('Kh\u00f4ng c\u00f2n gh\u1ebf.');return json({token:r.result,...joined});
   }
   if(!['/api/start','/api/move','/api/leave','/api/chat','/api/slots','/api/score'].includes(path))return json({error:'Không hỗ trợ.'},404);
   const r=await mutate(env.DB,c,(s,rev)=>{
-   const i=seat(s,t);if(i<0)throw Error('Bạn không thuộc phòng này.');
+   if(path==='/api/leave'&&(s.waiters||[]).some(w=>w.token===t)){s.waiters=(s.waiters||[]).filter(w=>w.token!==t);return;}
+   const i=seat(s,t);if(i===0)s.hostSeen=Date.now();if(i<0)throw Error('Bạn không thuộc phòng này.');
    if(path==='/api/score'){
     if(i!==0)throw Error('Chỉ chủ phòng được sửa điểm.');
     if(!s.g||cinemaActive(s))throw Error('Chờ hiệu ứng kết thúc.');
@@ -113,7 +190,7 @@ async function api(req,env){
    }
    if(path==='/api/leave'){if(s.g)throw Error('Ván đang chơi, bạn có thể nối lại bằng tab này.');s.players.splice(i,1);normalizeHost(s);return}
    if((path==='/api/start'||path==='/api/move')&&cinemaActive(s))throw Error('Đang chiếu hiệu ứng chặt heo, vui lòng chờ.');
-   if(path==='/api/start'){if(i!==0||!canStart(s))throw Error('Cần 2–4 người hoặc bot, và mọi ghế còn trống phải được đóng.');if(s.g&&s.g.winner===null)throw Error('Ván đang diễn ra.');const prior=s.g; s.g=E.start(s.players.map(playerView),prior?prior.winner:null,prior?E.totals(prior):null,options(s.rules||prior?.rules||{}),prior?.scoreHistory||[],prior?prior.round+1:1);s.gameRev=(s.gameRev||0)+1;setDeadline(s);return}
+   if(path==='/api/start'){if(i!==0||!canStart(s))throw Error('Cần 2–4 người hoặc bot, và mọi ghế còn trống phải được đóng.');if(s.g&&s.g.winner===null)throw Error('Ván đang diễn ra.');const prior=s.g,replaced=replaceQueuedBots(s);s.g=E.start(s.players.map(playerView),prior&&!replaced?prior.winner:null,prior&&!replaced?E.totals(prior):null,options(s.rules||prior?.rules||{}),prior&&!replaced?prior.scoreHistory||[]:[],prior&&!replaced?prior.round+1:1);s.gameRev=(s.gameRev||0)+1;s.rosterReset=replaced?{at:Date.now(),gameRev:s.gameRev,replaced}:null;setDeadline(s);return}
    if(!s.g)throw Error('Chưa bắt đầu ván.');
    if(timeoutMove(s))return;
    if(b.gameRev!==undefined?b.gameRev!==(s.gameRev??0):b.rev!==rev)throw Error('Bàn vừa thay đổi, hãy thử lại.');
