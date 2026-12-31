@@ -2,6 +2,7 @@ import {api,view} from './games/tien-len/api.js';
 import {Engine} from './games/tien-len/engine.js';
 import {tienLenPage} from './games/tien-len/page.js';
 import {motoPage} from './games/moto-page.js';
+import {reactionMedia} from './games/tien-len/reaction-media.js';
 import {threePairsMedia,threePairsPath} from './games/tien-len/three-pairs-media.js';
 import {Chess} from './games/chess.js';
 import {Xiangqi} from './games/xiangqi.js';
@@ -14,6 +15,7 @@ const registry=new Map([...factories].map(([id,f])=>[id,f()]));
 export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
  if(path===threePairsPath)return threePairsMedia(req);
+ const reaction=reactionMedia(req,path);if(reaction)return reaction;
  if(path.startsWith('/api/'))return api(req,env);
  const m=path.match(/^\/board\/api\/(chess|ludo|xiangqi)\/([a-z]+)$/);
  if(m)return boardApi(req,env,registry.get(m[1]),m[2]);

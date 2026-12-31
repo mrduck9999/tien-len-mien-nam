@@ -15,7 +15,7 @@ a(E.classify([0,4,8]).type==='straight','straight');
 a(!E.classify([40,44,48]),'no 2 straight');
 a(E.classify([0,1,4,5,8,9]).type==='pairs','pair sequence');
 a(E.beats(E.classify([0,1,2,3]),E.classify([51])),'quad chop single 2');
-a(!E.beats(E.classify([0,1,2,3]),E.classify([50,51])),'quad not chop pair 2');
+a(E.beats(E.classify([0,1,2,3]),E.classify([50,51])),'quad chops pair 2 under updated rules');
 for(let k=0;k<100;k++){
  let g=startOrdinary(['A','B','C','D'].map(name=>({name})));
  a(new Set(g.hands.flat()).size===52,'unique deal');a(g.hands[g.turn].includes(0),'3 spade');
@@ -129,24 +129,25 @@ E.move(resetG,0,[0]);a(resetG.firstWinner===0&&resetG.winner===null&&resetG.plac
 // First finisher is no longer eligible to move, and remaining responders may pass to new lead.
 E.move(resetG,1,[],true);E.move(resetG,2,[],true);E.move(resetG,3,[],true);a(resetG.turn===1&&resetG.table.length===0,'hưởng sái to next active after finished leader');
 let w=fixture([[0],[4],[8],[...Array(13)].map((_,i)=>20+i)]);
-E.move(w,0,[0]);a(w.placements[0].rank===1&&w.rankPoints[0]===2&&w.placements[3].white&&w.placements[3].rank===4&&w.rankPoints[3]===-4&&w.winner===null,'white removed on first finish but 2/3 continue');
+E.move(w,0,[0]);a(w.placements[0].rank===1&&w.rankPoints[0]===4&&w.placements[3].white&&w.placements[3].rank===4&&w.rankPoints[3]===-4&&w.winner===null,'white removed on first finish but 2/3 continue');
 E.move(w,1,[4]);a(w.placements[1].rank===2&&w.rankPoints[1]===1&&w.placements[2].rank===3&&w.rankPoints[2]===-1&&w.winner===0,'finish remaining rank');
 a(w.hands[3].length===13,'white player never plays');
 let ordinary=fixture([[0],[4],[8],[12]]);E.move(ordinary,0,[0]);E.move(ordinary,1,[4]);E.move(ordinary,2,[8]);a(ordinary.winner===0&&ordinary.placements.map(p=>p.rank).join(',')==='1,2,3,4'&&ordinary.rankPoints.join(',')==='2,1,-1,-2','four ordinary rankings');
-let multiwhite=fixture([[0],[4],Array.from({length:13},(_,i)=>8+i),Array.from({length:13},(_,i)=>24+i)]);E.move(multiwhite,0,[0]);a(multiwhite.winner===0&&multiwhite.placements[2].white&&multiwhite.placements[3].white&&multiwhite.rankPoints.join(',')==='2,1,-4,-4','multiple tied white-outs');
+let multiwhite=fixture([[0],[4],Array.from({length:13},(_,i)=>8+i),Array.from({length:13},(_,i)=>24+i)]);E.move(multiwhite,0,[0]);a(multiwhite.winner===0&&multiwhite.placements[2].white&&multiwhite.placements[3].white&&multiwhite.rankPoints.join(',')==='8,0,-4,-4','multiple tied white-outs');
 let quad=fixture([[0,1,2,3,8],[20],[21],[22]],[48],1,0,{black:3,red:7});
 E.move(quad,0,[0,1,2,3]);a(quad.chopPoints.join(',')==='3,-3,0,0'&&quad.chop.points===3,'black heo chop credit/debit');
 let pairs=fixture([[0,1,4,5,8,9,16],[20],[21],[22]],[51],1,0,{black:3,red:7});
-E.move(pairs,0,[0,1,4,5,8,9]);a(pairs.chopPoints.join(',')==='7,-7,0,0'&&pairs.chop.text==='3 đôi thông chặt heo!','red heo chop');
+E.move(pairs,0,[0,1,4,5,8,9]);a(pairs.chopPoints.join(',')==='6,-6,0,0'&&pairs.chop.text==='3 đôi thông chặt heo!','red heo chop');
 let four=fixture([[0,1,4,5,8,9,12,13,20],[21],[22],[23]],[48,51],1,0,{black:3,red:7});
-E.move(four,0,[0,1,4,5,8,9,12,13]);a(four.chopPoints.join(',')==='10,-10,0,0','mixed pair heo sum');
+E.move(four,0,[0,1,4,5,8,9,12,13]);a(four.chopPoints.join(',')==='9,-9,0,0','mixed pair heo sum');
 let carry=startOrdinary(ordinary.players,ordinary.winner,E.totals(ordinary),{black:3,red:7});a(E.totals(carry).join(',')==='2,1,-1,-2'&&E.deltas(carry).every(n=>n===0),'points carry to next round');
 // Test exact API rule values and prevent nonstandard JSON.
-let sr=await call('create',{name:'Score host',timeoutSeconds:0,blackPoints:3,redPoints:7});a(sr.status===200&&sr.body.rules.black===3&&sr.body.rules.red===7,'configured scoring rules');
-let rc=sr.body.code,rt=sr.body.token;let jf=await call('join',{code:rc,name:'Score guest'});a(jf.body.rules.black===3&&jf.body.rules.red===7,'guest sees host options');
+let sr=await call('create',{name:'Score host',timeoutSeconds:0,blackPoints:3,redPoints:7});a(sr.status===200&&sr.body.rules.black===3&&sr.body.rules.red===6,'configured scoring rules');
+let rc=sr.body.code,rt=sr.body.token;let jf=await call('join',{code:rc,name:'Score guest'});a(jf.body.rules.black===3&&jf.body.rules.red===6,'guest sees host options');
 a((await call('create',{name:'bad',blackPoints:-1,redPoints:7})).status===400,'reject negative chop setting');
-a((await call('create',{name:'bad',blackPoints:1,redPoints:101})).status===400,'reject excessive chop setting');
-await call('slots',{code:rc,action:'close'},rt);await call('slots',{code:rc,action:'close'},rt);let rg=await call('start',{code:rc},rt);a(rg.body.game.rules.black===3&&rg.body.game.rules.red===7,'round rule snapshot');let g2=rg.body.game,act=0;
+a((await call('create',{name:'bad',blackPoints:101})).status===400,'reject excessive chop setting');
+a((await call('create',{name:'fixed red',blackPoints:1,redPoints:101})).body.rules.red===2,'red points fixed at twice B, ignores obsolete redPoints');
+await call('slots',{code:rc,action:'close'},rt);await call('slots',{code:rc,action:'close'},rt);let rg=await call('start',{code:rc},rt);a(rg.body.game.rules.black===3&&rg.body.game.rules.red===6,'round rule snapshot');let g2=rg.body.game,act=0;
 while(g2.winner===null&&act++<1000){virtualNow=afterCinema(g2);let t=g2.turn===0?rt:jf.body.token,b=(await call('state?code='+rc,null,t)).body;let cards=E.suggest(b.game,b.you);let mv=await call('move',{code:rc,gameRev:b.gameRev,cards:cards||[],pass:!cards},t);a(mv.status===200,'ranked online move');g2=mv.body.game;}
 virtualNow=afterCinema(g2);a(g2.winner!==null&&g2.placements.every(Boolean),'two seat cumulative ranked');let rr=(await call('start',{code:rc},rt)).body.game;a(rr.scores.join(',')===g2.scores.join(',')&&rr.roundPoints.every(n=>n===0),'live scores carry exact');
 console.log('Total '+count+' checks passed including trick reset, four ranks, whites and configured chop points');
@@ -155,11 +156,11 @@ for(let j=1;j<=6;j++){
  let h=fixture([[0],[4],[8],[12]],[], -1,0,{black:2,red:4});h.round=j;h.baseScores=base.slice();h.scoreHistory=history.slice();
  E.move(h,0,[0]);E.move(h,1,[4]);E.move(h,2,[8]);
  a(h.scoreHistory.length===j&&h.scoreHistory.at(-1).round===j,'ledger adds completed round exactly once');
- const rec=h.scoreHistory.at(-1);a(rec.points.join(',')==='2,1,-1,-2','ledger exact per round');
+ const rec=h.scoreHistory.at(-1);a(rec.points.join(',')==='4,2,-2,-4','ledger exact per round');
  expected=expected.map((n,i)=>n+rec.points[i]);base=E.totals(h);a(base.join(',')===expected.join(','),'ledger cumulative equals sum');history=h.scoreHistory;previous=h;
 }
 let nextLedger=startOrdinary(previous.players,previous.winner,E.totals(previous),previous.rules,previous.scoreHistory);
-nextLedger.round=7;a(nextLedger.scoreHistory.length===6&&E.totals(nextLedger).join(',')==='12,6,-6,-12','ledger persists after rematch');
+nextLedger.round=7;a(nextLedger.scoreHistory.length===6&&E.totals(nextLedger).join(',')==='24,12,-12,-24','ledger persists after rematch');
 console.log('Total '+count+' checks passed including multi-round ledger');
 
 // Room-level opponent-count visibility: server—not UI only—redacts counts.
@@ -255,10 +256,11 @@ for(let k=0;k<250;k++){
  while(g.winner===null&&steps++<300){
   const idx=g.turn,snapshot=JSON.stringify(g),cards=E.suggest(g,idx,idx!==0);
   a(snapshot===JSON.stringify(g),'AI decision does not mutate state');
-  a(!cards?g.table.length>0:cards.every(c=>initial[idx].has(c)&&g.hands[idx].includes(c))&&E.beats(E.classify(cards),E.classify(g.table)),'only legal own dealt cards or valid pass');
+  a(!cards?g.table.length>0:cards.every(c=>initial[idx].has(c)&&g.hands[idx].includes(c))&&E.canPlay(g,idx,cards),'only legal own dealt cards or valid pass');
   E.move(g,idx,cards||[],!cards);
  }
  a(g.winner!==null&&g.placements.every(Boolean)&&g.scoreHistory.length===1,'cooperative game completes with ledger');
+ a(E.deltas(g).reduce((a,b)=>a+b,0)===0,'solo round scores balance to zero');
  if(g.winner===0)soloWins++;else teamWins++;
 }
 console.log('Total '+count+' checks passed; 250 solo simulations: human first '+soloWins+', team first '+teamWins);

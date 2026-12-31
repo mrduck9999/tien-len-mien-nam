@@ -14,23 +14,25 @@ function normalizeHost(s){if(!s.players.some(p=>!p.bot)){s.players=[];return;}co
 function botTurn(s){return !!(s.g&&s.g.winner===null&&s.players[s.g.turn]?.bot)}
 
 function chopValue(raw,defaultValue){if(raw===undefined||raw===null||raw==='')return defaultValue;const n=Number(raw);if(!Number.isInteger(n)||n<0||n>100)throw Error('Điểm chặt heo phải là số nguyên 0–100.');return n;}
+function options(raw={}){const black=chopValue(raw.black??raw.blackPoints,1);return {black,red:black*2,rot:countVisibility(raw.rot),stackChops:countVisibility(raw.stackChops),pairTwoChop:raw.pairTwoChop===undefined?false:countVisibility(raw.pairTwoChop),showOpponentCounts:countVisibility(raw.showOpponentCounts)};}
 function countVisibility(raw){if(raw===undefined)return true;if(typeof raw!=='boolean')throw Error('Tùy chọn hiện số lá đối phương không hợp lệ.');return raw;}
 function seconds(raw){if(raw===undefined||raw===null||raw==='')return 30;const n=Number(raw);if(!Number.isInteger(n)||(n!==0&&(n<10||n>180)))throw Error('Thời gian phải là 10–180 giây hoặc 0 (không giới hạn).');return n;}
 // The authoritative event is persisted in the same CAS write as played cards and score.
 function cinemaEnd(s){return s.g?.chop?.round===s.g?.round?(s.g?.chop?.cinemaEnd||0):0;}
 function cinemaActive(s,now=Date.now()){return cinemaEnd(s)>now;}
-function setDeadline(s,now=Date.now()){const base=Math.max(now,cinemaEnd(s));s.botDueAt=botTurn(s)?base+800:null;s.deadline=s.g&&s.g.winner===null&&!botTurn(s)&&s.timeoutSeconds>0?base+s.timeoutSeconds*1000:null;}
-function expired(s,now=Date.now()){return !!(!cinemaActive(s,now)&&s.g&&s.g.winner===null&&(botTurn(s)?(!s.botDueAt||now>=s.botDueAt):(s.timeoutSeconds>0&&s.deadline&&now>=s.deadline)))}
+function turnSeconds(s){return s.g&&E.isExtra(s.g)?15:(s.timeoutSeconds||0);}
+function setDeadline(s,now=Date.now()){const base=Math.max(now,cinemaEnd(s)),seconds=turnSeconds(s);s.botDueAt=botTurn(s)?base+800:null;s.deadline=s.g&&s.g.winner===null&&!botTurn(s)&&seconds>0?base+seconds*1000:null;}
+function expired(s,now=Date.now()){return !!(!cinemaActive(s,now)&&s.g&&s.g.winner===null&&(botTurn(s)?(!s.botDueAt||now>=s.botDueAt):(turnSeconds(s)>0&&s.deadline&&now>=s.deadline)))}
 function timeoutMove(s,now=Date.now()){
  if(!expired(s,now))return false;const g=s.g,i=g.turn;
  if(botTurn(s)){const a=E.suggest(g,i,true);E.move(g,i,a||[],!a,false);}
- else if(g.table.length)E.move(g,i,[],true,true);
+ else if(E.isExtra(g,i)||g.table.length)E.move(g,i,[],true,true);
  else E.move(g,i,g.first?[g.firstCard??0]:[g.hands[i][0]],false,true);
  s.gameRev=(s.gameRev||0)+1;setDeadline(s,now);return true;
 }
 function view(state,t,rev){
  const i=seat(state,t);if(i<0)return null;
- const g=state.g;if(g)E.scoreState(g);const stored=state.rules||g?.rules||{black:1,red:2},rules={...stored,showOpponentCounts:stored.showOpponentCounts!==false};return {rev,rules,gameRev:state.gameRev??0,serverNow:Date.now(),timeoutSeconds:state.timeoutSeconds??0,deadline:state.deadline??null,chat:state.chat||[],code:state.code,you:i,host:i===0,players:state.players.map(playerView),closedSlots:closed(state),openSlots:openSlots(state),canStart:canStart(state),game:g?{players:g.players.map(playerView),hands:g.hands.map((h,j)=>j===i?h:[]),counts:g.hands.map((h,j)=>j===i||rules.showOpponentCounts?h.length:null),turn:g.turn,first:g.first,firstCard:g.firstCard??0,table:g.table,last:g.last,passed:g.passed,winner:g.winner,firstWinner:g.firstWinner,instantWin:g.instantWin||null,placements:g.placements,rankPoints:g.rankPoints,chopPoints:g.chopPoints,scores:E.totals(g),roundPoints:E.deltas(g),scoreHistory:g.scoreHistory,rules,round:g.round,seq:g.seq||0,chop:g.chop||null,history:g.history.slice(-12)}:null};
+ const g=state.g;if(g)E.scoreState(g);const stored=g?.rules||state.rules||{},rules=options(stored);return {rev,rules,gameRev:state.gameRev??0,serverNow:Date.now(),timeoutSeconds:state.timeoutSeconds??0,turnSeconds:turnSeconds(state),deadline:state.deadline??null,chat:state.chat||[],code:state.code,you:i,host:i===0,players:state.players.map(playerView),closedSlots:closed(state),openSlots:openSlots(state),canStart:canStart(state),game:g?{players:g.players.map(playerView),hands:g.hands.map((h,j)=>j===i?h:[]),counts:g.hands.map((h,j)=>j===i||rules.showOpponentCounts?h.length:null),turn:g.turn,first:g.first,firstCard:g.firstCard??0,table:g.table,last:g.last,passed:g.passed,extra:g.extra||[],extraTurn:E.isExtra(g),winner:g.winner,firstWinner:g.firstWinner,instantWin:g.instantWin||null,placements:g.placements,rankPoints:g.rankPoints,chopPoints:g.chopPoints,rotPoints:g.rotPoints||g.players.map(()=>0),scoreAdjustment:g.scoreAdjustment||g.players.map(()=>0),scores:E.totals(g),roundPoints:E.deltas(g),scoreHistory:g.scoreHistory,rules,round:g.round,seq:g.seq||0,chop:g.chop||null,reaction:g.reaction||null,history:g.history.slice(-12)}:null};
 }
 async function readRoom(db,c){const row=await db.prepare('SELECT state,rev,updated FROM rooms WHERE code=?').bind(c).first();if(!row||Date.now()-row.updated>86400000)return null;return {state:JSON.parse(row.state),rev:row.rev}}
 async function mutate(db,c,fn){for(let tries=0;tries<5;tries++){const row=await readRoom(db,c);if(!row)throw Error('Phòng không tồn tại hoặc đã hết hạn.');const result=fn(row.state,row.rev);const w=await db.prepare('UPDATE rooms SET state=?,rev=rev+1,updated=? WHERE code=? AND rev=?').bind(JSON.stringify(row.state),Date.now(),c,row.rev).run();if(w.meta.changes===1)return {state:row.state,rev:row.rev+1,result};}throw Error('Có lượt mới vừa diễn ra. Hãy thử lại.')}
@@ -56,7 +58,7 @@ async function api(req,env){
   if(Number(req.headers.get('content-length')||0)>4096)return json({error:'Yêu cầu quá lớn.'},413);
   const b=await req.json(),t=req.headers.get('authorization')?.replace(/^Bearer /,'')||'';
   if(path==='/api/create'){
-   const p={name:cleanName(b.name),token:token()},timeoutSeconds=seconds(b.timeoutSeconds),rules={black:chopValue(b.blackPoints,1),red:chopValue(b.redPoints,2),showOpponentCounts:countVisibility(b.showOpponentCounts)};
+   const p={name:cleanName(b.name),token:token()},timeoutSeconds=seconds(b.timeoutSeconds),rules=options({blackPoints:b.blackPoints,rot:b.rot,stackChops:b.stackChops,pairTwoChop:b.pairTwoChop,showOpponentCounts:b.showOpponentCounts});
    for(let a=0;a<8;a++){let c=code(),s={code:c,players:[p],g:null,timeoutSeconds,rules,deadline:null,gameRev:0,chat:[],chatSeq:0,closedSlots:0,botDueAt:null};let w=await env.DB.prepare('INSERT OR IGNORE INTO rooms(code,rev,state,updated) VALUES(?,0,?,?)').bind(c,JSON.stringify(s),Date.now()).run();if(w.meta.changes===1){return json({token:p.token,...view(s,p.token,0)})}}
    throw Error('Không tạo được mã phòng. Hãy thử lại.');
   }
@@ -64,9 +66,25 @@ async function api(req,env){
   if(path==='/api/join'){
    const p={name:cleanName(b.name),token:token()};const r=await mutate(env.DB,c,s=>{if(s.g||openSlots(s)<=0)throw Error('Không còn ghế mở hoặc phòng đã bắt đầu.');s.players.push(p)});return json({token:p.token,...view(r.state,p.token,r.rev)});
   }
-  if(!['/api/start','/api/move','/api/leave','/api/chat','/api/slots'].includes(path))return json({error:'Không hỗ trợ.'},404);
+  if(!['/api/start','/api/move','/api/leave','/api/chat','/api/slots','/api/score'].includes(path))return json({error:'Không hỗ trợ.'},404);
   const r=await mutate(env.DB,c,(s,rev)=>{
    const i=seat(s,t);if(i<0)throw Error('Bạn không thuộc phòng này.');
+   if(path==='/api/score'){
+    if(i!==0)throw Error('Chỉ chủ phòng được sửa điểm.');
+    if(!s.g||cinemaActive(s))throw Error('Chờ hiệu ứng kết thúc.');
+    E.scoreState(s.g);
+    const row=s.g.scoreHistory.find(x=>x.round===b.round),n=s.g.players.length;
+    if(!row||(row.round===s.g.round&&s.g.winner===null))throw Error('Chỉ sửa điểm ván đã kết thúc.');
+    const valid=x=>Array.isArray(x)&&x.length===n&&x.every(v=>Number.isSafeInteger(v)&&Math.abs(v)<=1000000);
+    if(!valid(b.points)||b.points.reduce((sum,v)=>sum+v,0)!==0)throw Error('Tổng điểm ván phải bằng 0; nhập số nguyên hợp lệ.');
+    if(!valid(b.expected)||!b.expected.every((v,j)=>v===row.points[j]))throw Error('Điểm vừa được sửa. Tải lại rồi thử.');
+    const before=row.points.slice(),after=b.points.slice(),delta=after.map((v,j)=>v-before[j]);
+    if(delta.every(v=>v===0))return;
+    row.originalPoints??=before.slice();row.edits??=[];row.edits.push({before,after:after.slice(),at:Date.now(),by:s.players[i].name});row.edited=true;row.points=after;
+    if(row.round===s.g.round){s.g.scoreAdjustment??=Array(n).fill(0);s.g.scoreAdjustment=s.g.scoreAdjustment.map((v,j)=>v+delta[j]);row.scoreAdjustment=s.g.scoreAdjustment.slice();}
+    else {s.g.baseScores=s.g.baseScores.map((v,j)=>v+delta[j]);row.scoreAdjustment??=Array(n).fill(0);row.scoreAdjustment=row.scoreAdjustment.map((v,j)=>v+delta[j]);}
+    return;
+   }
    if(path==='/api/chat'){
     const text=String(b.text||'').trim();if(!text||text.length>240)throw Error('Tin nhắn cần 1–240 ký tự.');
     const now=Date.now();if(now-(s.players[i].lastChat||0)<750)throw Error('Gửi tin chậm lại một chút.');
@@ -95,7 +113,7 @@ async function api(req,env){
    }
    if(path==='/api/leave'){if(s.g)throw Error('Ván đang chơi, bạn có thể nối lại bằng tab này.');s.players.splice(i,1);normalizeHost(s);return}
    if((path==='/api/start'||path==='/api/move')&&cinemaActive(s))throw Error('Đang chiếu hiệu ứng chặt heo, vui lòng chờ.');
-   if(path==='/api/start'){if(i!==0||!canStart(s))throw Error('Cần 2–4 người hoặc bot, và mọi ghế còn trống phải được đóng.');if(s.g&&s.g.winner===null)throw Error('Ván đang diễn ra.');const prior=s.g; s.g=E.start(s.players.map(playerView),prior?prior.winner:null,prior?E.totals(prior):null,s.rules||prior?.rules||{black:1,red:2},prior?.scoreHistory||[],prior?prior.round+1:1);s.gameRev=(s.gameRev||0)+1;setDeadline(s);return}
+   if(path==='/api/start'){if(i!==0||!canStart(s))throw Error('Cần 2–4 người hoặc bot, và mọi ghế còn trống phải được đóng.');if(s.g&&s.g.winner===null)throw Error('Ván đang diễn ra.');const prior=s.g; s.g=E.start(s.players.map(playerView),prior?prior.winner:null,prior?E.totals(prior):null,options(s.rules||prior?.rules||{}),prior?.scoreHistory||[],prior?prior.round+1:1);s.gameRev=(s.gameRev||0)+1;setDeadline(s);return}
    if(!s.g)throw Error('Chưa bắt đầu ván.');
    if(timeoutMove(s))return;
    if(b.gameRev!==undefined?b.gameRev!==(s.gameRev??0):b.rev!==rev)throw Error('Bàn vừa thay đổi, hãy thử lại.');

@@ -7,7 +7,7 @@ export async function smokePages(worker){
   const res=await worker.fetch(new Request('https://test.local'+p),{});assert.equal(res.status,200);
   const html=await res.text(),body=html.match(/<script>([\s\S]*?)<\/script>/)[1];
   for(const link of ['/','/chess','/xiangqi','/ludo','/moto'])assert.ok(html.includes('href="'+link+'"'));
-  assert.ok(html.includes('href="'+p+'" aria-current="page"'));new vm.Script(body);
+  assert.ok(html.includes('href="'+p+'" aria-current="page"'));assert.ok(html.includes('class="hub-version"')&&html.includes('v8.0.0'));new vm.Script(body);
   if(p==='/moto'){assert.ok(html.includes('id="race"'));assert.ok(html.includes('id="setup"'));assert.equal([...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].length,4);for(const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(m[1]);continue;}
   if(p==='/')continue;
   const elements=new Map();const el=id=>{if(!elements.has(id))elements.set(id,{dataset:{},value:id==='capacity'?'2':'',hidden:false,replaceChildren(){},append(){}});return elements.get(id)};

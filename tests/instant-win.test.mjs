@@ -5,31 +5,35 @@ import {db} from '../scripts/local-db.mjs';
 import {withDeck,ordinaryDeck,deckWith} from '../scripts/test-deal.mjs';
 const E=Engine(),players=n=>Array.from({length:n},(_,i)=>({name:'P'+i,bot:i>0}));
 const four=[48,49,50,51,0,4,8,12,16,20,24,28,32];
-const six=[2,3,6,7,10,11,14,15,18,19,22,23,24];
-const fiveWithQuad=[0,1,2,3,4,5,8,9,12,13,16,17,20];
+const six=[2,3,10,11,18,19,26,27,34,35,42,43,44];
+const dragon=Array.from({length:13},(_,i)=>4*i);
+const five=[2,3,6,7,10,11,14,15,18,19,31,39,47];
+const fiveWithQuad=[0,1,2,3,8,9,16,17,24,25,32,33,40];
 function oneWinner(hand,seat){
  for(;;){const rest=ordinaryDeck().filter(c=>!hand.includes(c)),d=rest.slice(0,seat*13).concat(hand,rest.slice(seat*13));if([0,1,2,3].every(i=>i===seat||!E.instantReason(d.slice(i*13,i*13+13))))return d;}
 }
 function verify(g,n,i,reason,round=1){
  assert.equal(g.instantWin,reason);assert.equal(g.winner,i);assert.equal(g.firstWinner,i);assert.equal(g.turn,i);assert.equal(g.round,round);
  assert.ok(g.hands.every(h=>h.length===13));assert.equal(new Set(g.hands.flat()).size,n*13);
- const want=Array.from({length:n},(_,j)=>j===i?n-1:-1);assert.deepEqual(E.deltas(g),want);assert.equal(want.reduce((a,b)=>a+b),0);assert.ok(g.chopPoints.every(x=>x===0));
+ const B=g.rules.black,want=Array.from({length:n},(_,j)=>B===0?0:2*B*(j===i?n-1:-1));assert.deepEqual(E.deltas(g),want);assert.equal(want.reduce((a,b)=>a+b),0);assert.ok(g.chopPoints.every(x=>x===0));assert.ok(g.rotPoints.every(x=>x===0));
  assert.ok(g.placements.every((p,j)=>p.instant&&!p.white&&p.points===want[j]&&p.rank===(j===i?1:n)));
  const row=g.scoreHistory.at(-1);assert.equal(row.round,round);assert.equal(row.instantWin,reason);assert.equal(row.winner,i);assert.deepEqual(row.points,want);
  assert.deepEqual(g.table,[]);assert.deepEqual(g.passed,[]);assert.equal(g.seq,0);assert.equal(g.chop,null);assert.equal(E.suggest(g,i,true),null);assert.throws(()=>E.move(g,i,[] ,true),/kết thúc/);assert.ok(g.history.every(h=>!h.cards));
 }
-test('recognizes four heo, six distinct pairs, not split quads or five pairs, for 2-4 seats',()=>{
- assert.equal(E.instantReason(four),'four-twos');assert.equal(E.instantReason(six),'six-pairs');assert.equal(E.instantReason(fiveWithQuad),null);assert.equal(E.instantReason(six.slice(1)),null);
+test('recognizes all four instant-win patterns, distinguishes six pairs from split quads, 2-4 seats',()=>{
+ assert.equal(E.instantReason(four),'four-twos');assert.equal(E.instantReason(dragon),'dragon-straight');assert.equal(E.instantReason(five),'five-consecutive-pairs');assert.equal(E.instantReason(six),'six-pairs');assert.equal(E.instantReason(fiveWithQuad),null);assert.equal(E.instantReason(six.slice(1)),null);
  assert.equal(E.instantReason([48,49,50,0,4,8,12,16,20,24,28,32,36]),null);
- for(const n of [2,3,4])for(const [h,reason] of [[four,'four-twos'],[six,'six-pairs']])for(let i=0;i<n;i++){
+ for(const n of [2,3,4])for(const [h,reason] of [[four,'four-twos'],[dragon,'dragon-straight'],[five,'five-consecutive-pairs'],[six,'six-pairs']])for(let i=0;i<n;i++){
   const d=oneWinner(h,i),g=withDeck(d,()=>E.start(players(n)));verify(g,n,i,reason);assert.equal(g.scoreHistory.length,1);
  }
 });
 test('multiple candidates are prioritized in actual opening order and scored once',()=>{
- const a=[0,1,4,5,8,9,12,13,16,17,20,21,24],b=[2,3,6,7,10,11,14,15,18,19,22,23,25],d=deckWith([a,b]);
+ const a=[0,1,8,9,16,17,24,25,32,33,40,41,45],b=six,d=deckWith([a,b]);
  const first=withDeck(d,()=>E.start(players(2)));verify(first,2,0,'six-pairs');
- const prev=withDeck(d,()=>E.start(players(2),1,[10,-10],{black:7,red:9},[{round:1,points:[10,-10]}],2));verify(prev,2,1,'six-pairs',2);assert.deepEqual(E.totals(prev),[9,-9]);assert.equal(prev.scoreHistory.length,2);
- const next=withDeck(ordinaryDeck(),()=>E.start(prev.players,prev.winner,E.totals(prev),prev.rules,prev.scoreHistory,3));assert.equal(next.instantWin,null);assert.equal(next.winner,null);assert.equal(next.turn,1);assert.equal(next.round,3);assert.deepEqual(E.totals(next),[9,-9]);assert.equal(next.scoreHistory.length,2);
+ const prev=withDeck(d,()=>E.start(players(2),1,[10,-10],{black:7,red:9},[{round:1,points:[10,-10]}],2));verify(prev,2,1,'six-pairs',2);assert.deepEqual(E.totals(prev),[-4,4]);assert.equal(prev.scoreHistory.length,2);
+ const next=withDeck(ordinaryDeck(),()=>E.start(prev.players,prev.winner,E.totals(prev),prev.rules,prev.scoreHistory,3));assert.equal(next.instantWin,null);assert.equal(next.winner,null);assert.equal(next.turn,1);assert.equal(next.round,3);assert.deepEqual(E.totals(next),[-4,4]);assert.equal(next.scoreHistory.length,2);
+ const priorityDeck=deckWith([five,four]);const priority=withDeck(priorityDeck,()=>E.start(players(2),0));verify(priority,2,1,'four-twos');
+ const zeros=withDeck(deckWith([five,four]),()=>E.start(players(2),0,null,{black:0}));verify(zeros,2,1,'four-twos');
 });
 test('negative deck with split quad remains playable (six pairs requires six distinct ranks)',()=>{
  const g=withDeck(oneWinner(fiveWithQuad,0),()=>E.start(players(4)));assert.equal(g.winner,null);assert.equal(g.instantWin,null);assert.equal(g.scoreHistory.length,0);assert.equal(g.turn,0);E.move(g,0,[0]);assert.equal(g.history.length,1);
