@@ -26,4 +26,4 @@ assert.equal(
 console.log("Artifact is valid ESM and exports default.fetch");
 
 await smokePages(workerModule.default);
-console.log('Validated four tabs and embedded browser game factories.');
+console.log('Validated five tabs and embedded browser game factories.');

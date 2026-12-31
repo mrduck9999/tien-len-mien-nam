@@ -6,7 +6,7 @@ import {smokePages} from '../scripts/smoke-pages.mjs';
 import {Chess} from '../worker/games/chess.js';
 import {Xiangqi} from '../worker/games/xiangqi.js';
 import {Ludo} from '../worker/games/ludo.js';
-test('Four tabs deliver standalone playable clients',()=>smokePages(worker));
+test('Five tabs deliver standalone playable clients',()=>smokePages(worker));
 const make=(id,env)=>async(op,b={},t='',expect=200)=>{
  const state=op==='state';const r=await worker.fetch(new Request('https://test.local/board/api/'+id+'/'+op+(state?'?code='+b.code:''),{method:state?'GET':'POST',headers:{authorization:'Bearer '+t,...(!state?{'content-type':'application/json'}:{})},...(!state?{body:JSON.stringify(b)}:{})}),env);
  const out=await r.json();assert.equal(r.status,expect,JSON.stringify({op,id,expect,msg:out.error}));return out;

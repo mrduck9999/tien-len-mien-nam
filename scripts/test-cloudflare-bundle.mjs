@@ -30,4 +30,4 @@ assert.equal(created.rules.showOpponentCounts,false);
 console.log('Cloudflare build smoke test passed (config, bundled browser Engine, isolated local SQLite API).');
 
 await smokePages(worker);
-console.log('Validated four tabs and embedded browser game factories.');
+console.log('Validated five tabs and embedded browser game factories.');

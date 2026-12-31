@@ -1,13 +1,13 @@
 # AnhemBanker · Game Hub
 
-Bốn tab độc lập trên cùng một Worker. `/` là Tiến Lên Miền Nam, `/ludo` là Cờ cá ngựa (2–4 người, một xúc xắc, luật thang 3–6), `/chess` là Cờ vua và `/xiangqi` là Cờ tướng (2 người). Chọn **Luyện với bot** để chơi ngay, hoặc **Tạo phòng online** rồi chép link cho bạn bè. Tất cả chỉ để giải trí, không dùng tiền thật.
+Năm tab độc lập trên cùng một Worker. `/` là Tiến Lên Miền Nam, `/ludo` là Cờ cá ngựa (2–4 người, một xúc xắc, luật thang 3–6), `/chess` là Cờ vua và `/xiangqi` là Cờ tướng (2 người); /moto là Đua xe máy Moto Rush (1 người + 5 bot). Chọn **Luyện với bot** để chơi ngay, hoặc **Tạo phòng online** rồi chép link cho bạn bè. Tất cả chỉ để giải trí, không dùng tiền thật.
 
 ## Tổ chức source
 
 - `worker/index.js`: router; URL, API và dữ liệu Tiến Lên hiện có được giữ nguyên.
 - `worker/games/tien-len/{engine,api,client,page}.js`: luật/AI, API, tương tác trình duyệt và giao diện Tiến Lên.
 - `worker/games/{ludo,chess,xiangqi}.js`: một module mỗi game gồm luật, khởi tạo, các nước hợp lệ, bot, bàn cờ, CSS và hướng dẫn. Client chỉ nhận module của game đang mở.
-- `worker/shared/navigation.js`: bốn tab. `board-page.js` và `board-client.js`: sảnh, phòng chờ, bot, bàn chơi, chia sẻ link, chat và khôi phục ghế trong cùng tab trình duyệt.
+- `worker/shared/navigation.js`: năm tab. `board-page.js` và `board-client.js`: sảnh, phòng chờ, bot, bàn chơi, chia sẻ link, chat và khôi phục ghế trong cùng tab trình duyệt.
 - `worker/shared/rooms.js`: API có thẩm quyền dưới `/board/api/<game>/`. D1 giữ phòng tại `board:<game>:<code>` trong bảng `rooms` hiện có; ghế xác thực theo token, cập nhật có điều kiện theo revision. Chat không làm mất nước đang chọn. Bỏ tab xuống nền sẽ tạm dừng polling; bot online hành động theo nhịp poll của phòng. Máy chủ tự gieo xúc xắc, không nhận điểm xúc xắc từ client. Không cần migration mới.
 - `scripts/test.mjs`: hồi quy Tiến Lên; `tests/`: luật từng game và kiểm thử phòng online nhiều người; `scripts/smoke-pages.mjs`: chạy JavaScript trích từ HTML đã đóng gói. Phòng chess dùng luật giải trí, không đồng hồ; xiangqi dùng hòa đơn giản khi lặp lại/kéo dài, không phân xử trường chiếu thi đấu. Từng màn có luật đầy đủ.
 - `npm ci && npm test` (Node 24); `npm run dev` khởi chạy preview với SQLite bộ nhớ. `npm run build && npm run validate` tạo và kiểm thử `dist/server/index.js` (một ESM). Build dùng Vite không minify vì hàm luật/UI còn được gửi chạy nguyên bản trên trình duyệt. Xem mục Cloudflare bên dưới để dùng pipeline build/prebuilt và **D1 cũ**.
@@ -47,3 +47,6 @@ Chỉ kích hoạt nếu bàn đủ bốn ghế, đúng một người thật v�
 
 ## Hiệu ứng 3 đôi thông
 Video VP9 alpha 640×360, 24 fps, 8 giây, không có âm thanh; tối ưu từ file hiệu ứng đã tạo theo đoạn tham chiếu Thỏ Bảy Màu – Thần Bài Miền Tây (https://www.youtube.com/watch?v=U_6xHKGf3Ho, 14:42–14:50 và 13:39–13:41), bổ sung hoạt ảnh cháy nổ. Tài nguyên hình gốc thuộc chủ sở hữu tương ứng. Module media chỉ phục vụ URL phiên bản hóa, hỗ trợ HTTP Range/cache. Không cần tải từ YouTube, CDN, hay gọi dịch vụ bên ngoài khi chơi; hiệu ứng là trang trí, không làm dừng lượt. Tứ quý và 4 đôi thông vẫn dùng thông báo cũ. Browser không hỗ trợ VP9 hoặc bật giảm chuyển động vẫn thấy thông báo điểm chặt heo.
+
+## Đua xe máy Moto Rush
+Source gốc riêng: mrduck9999/moto-rush-offline (repo riêng, không cần quyền truy cập repo đó để chạy web). GameHub lưu bản phát hành HTML đã đóng gói từ commit cụ thể trong worker/games/moto-release.js, cùng lớp giao diện moto-page.js. Để đồng bộ phiên bản mới: clone/pull repo Moto Rush, chạy node tests.cjs và node build-offline.cjs ở repo đó, commit/push HTML cùng source; ở đây chạy node scripts/sync-moto.mjs <đường-dẫn-checkout-Moto> <commit> rồi test/build/push/deploy. Không tải source từ GitHub lúc người chơi mở game. Game chạy một người + 5 bot, 4 đường đua ngày/đêm, lưu kỷ lục tại trình duyệt; các game phòng online khác vẫn giữ nguyên.
