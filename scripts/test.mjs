@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import worker,{Engine,view} from '../worker/index.js';
 import {db} from './local-db.mjs';
+import {ordinaryDeck,withDeck} from './test-deal.mjs';
 const E=Engine();
+// Existing regression scenarios exercise ordinary play, while instant-win.test.mjs uses exact auto-win deals.
+const startOrdinary=(...args)=>withDeck(ordinaryDeck(),()=>E.start(...args));
 let count=0;
 function a(v,msg){assert.ok(v,msg);count++}
 const mk=(r,s=0)=>r*4+s;
@@ -11,15 +14,18 @@ a(E.classify([0,1,4,5,8,9]).type==='pairs','pair sequence');
 a(E.beats(E.classify([0,1,2,3]),E.classify([51])),'quad chop single 2');
 a(!E.beats(E.classify([0,1,2,3]),E.classify([50,51])),'quad not chop pair 2');
 for(let k=0;k<100;k++){
- let g=E.start(['A','B','C','D'].map(name=>({name})));
+ let g=startOrdinary(['A','B','C','D'].map(name=>({name})));
  a(new Set(g.hands.flat()).size===52,'unique deal');a(g.hands[g.turn].includes(0),'3 spade');
  let n=0;while(g.winner===null&&n++<1000){let i=g.turn,c=E.suggest(g,i);E.move(g,i,c||[],!c);}
  a(g.winner!==null&&g.hands[g.winner].length===0,'completed simulated game');
 }
 const env={DB:db()};
+async function canOrdinaryStart(code,token){const row=await env.DB.prepare('SELECT state FROM rooms WHERE code=?').bind(code).first();if(!row)return false;const s=JSON.parse(row.state);return s.players[0]?.token===token&&s.players.length>=2&&s.players.length+(s.closedSlots||0)===4&&(!s.g||s.g.winner!==null)}
 async function call(path,body,token){
  const headers={};if(token)headers.authorization='Bearer '+token;if(body)headers['content-type']='application/json';
- let r=await worker.fetch(new Request('https://local.test/api/'+path,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{})}),env);return {status:r.status,body:await r.json()};
+ const run=()=>worker.fetch(new Request('https://local.test/api/'+path,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{})}),env);
+ // Unauthorized start calls do not reach the shuffler; the existing test cases still exercise validation.
+ let r=path==='start'&&body?.code&&await canOrdinaryStart(body.code,token)?await withDeck(ordinaryDeck(),run):await run();return {status:r.status,body:await r.json()};
 }
 let p=[],r=await call('create',{name:'A'});a(r.status===200,'create');p.push(r.body.token);let code=r.body.code;
 for(let i=1;i<4;i++){r=await call('join',{code,name:String.fromCharCode(65+i)});a(r.status===200,'join');p.push(r.body.token);}
@@ -73,7 +79,7 @@ try{
 }finally{Date.now=origNow}
 // Variable seat counts and bot/closed room options
 for(const n of [2,3,4])for(let k=0;k<60;k++){
- const g=E.start(Array.from({length:n},(_,i)=>({name:'Player '+i})));
+ const g=startOrdinary(Array.from({length:n},(_,i)=>({name:'Player '+i})));
  a(g.hands.length===n&&g.hands.every(h=>h.length===13),'13/correct number of hands');
  a(new Set(g.hands.flat()).size===n*13,'no duplicated cards');
  a(g.hands[g.turn].includes(g.firstCard),'lowest dealt card begins');
@@ -130,7 +136,7 @@ let pairs=fixture([[0,1,4,5,8,9,16],[20],[21],[22]],[51],1,0,{black:3,red:7});
 E.move(pairs,0,[0,1,4,5,8,9]);a(pairs.chopPoints.join(',')==='7,-7,0,0'&&pairs.chop.text==='3 đôi thông chặt heo!','red heo chop');
 let four=fixture([[0,1,4,5,8,9,12,13,20],[21],[22],[23]],[48,51],1,0,{black:3,red:7});
 E.move(four,0,[0,1,4,5,8,9,12,13]);a(four.chopPoints.join(',')==='10,-10,0,0','mixed pair heo sum');
-let carry=E.start(ordinary.players,ordinary.winner,E.totals(ordinary),{black:3,red:7});a(E.totals(carry).join(',')==='2,1,-1,-2'&&E.deltas(carry).every(n=>n===0),'points carry to next round');
+let carry=startOrdinary(ordinary.players,ordinary.winner,E.totals(ordinary),{black:3,red:7});a(E.totals(carry).join(',')==='2,1,-1,-2'&&E.deltas(carry).every(n=>n===0),'points carry to next round');
 // Test exact API rule values and prevent nonstandard JSON.
 let sr=await call('create',{name:'Score host',timeoutSeconds:0,blackPoints:3,redPoints:7});a(sr.status===200&&sr.body.rules.black===3&&sr.body.rules.red===7,'configured scoring rules');
 let rc=sr.body.code,rt=sr.body.token;let jf=await call('join',{code:rc,name:'Score guest'});a(jf.body.rules.black===3&&jf.body.rules.red===7,'guest sees host options');
@@ -148,7 +154,7 @@ for(let j=1;j<=6;j++){
  const rec=h.scoreHistory.at(-1);a(rec.points.join(',')==='2,1,-1,-2','ledger exact per round');
  expected=expected.map((n,i)=>n+rec.points[i]);base=E.totals(h);a(base.join(',')===expected.join(','),'ledger cumulative equals sum');history=h.scoreHistory;previous=h;
 }
-let nextLedger=E.start(previous.players,previous.winner,E.totals(previous),previous.rules,previous.scoreHistory);
+let nextLedger=startOrdinary(previous.players,previous.winner,E.totals(previous),previous.rules,previous.scoreHistory);
 nextLedger.round=7;a(nextLedger.scoreHistory.length===6&&E.totals(nextLedger).join(',')==='12,6,-6,-12','ledger persists after rematch');
 console.log('Total '+count+' checks passed including multi-round ledger');
 
@@ -180,7 +186,7 @@ for(const n of [2,3,4])for(const show of [true,false]){
  all=await read();all.forEach(v=>verifyCounts(v,show,'rematch poll'));
 }
 for(const bad of [null,'false',0,1,[],{}])a((await call('create',{name:'Bad option',showOpponentCounts:bad})).status===400,'reject nonboolean count setting');
-const legacyGame=E.start([{name:'Old A'},{name:'Old B'}]);const legacyState={code:'OLD222',players:[{name:'Old A',token:'legacy-a'},{name:'Old B',token:'legacy-b'}],g:legacyGame,rules:{black:1,red:2}};
+const legacyGame=startOrdinary([{name:'Old A'},{name:'Old B'}]);const legacyState={code:'OLD222',players:[{name:'Old A',token:'legacy-a'},{name:'Old B',token:'legacy-b'}],g:legacyGame,rules:{black:1,red:2}};
 const legacyView=view(legacyState,'legacy-a',0);a(legacyView.rules.showOpponentCounts===true&&legacyView.game.counts.every(n=>n===13),'legacy saved room defaults visible');
 const defaultRoom=await call('create',{name:'Default count'});a(defaultRoom.body.rules.showOpponentCounts===true,'omitted option defaults visible');
 const noCountBot=await call('create',{name:'Bot count host',timeoutSeconds:0,showOpponentCounts:false});
@@ -237,7 +243,7 @@ let hintG=team([[16,20,24,28],[0,1,2,3,51],[8,9,10],[32,33]],[48],3);
 a(E.classify(E.suggest(hintG,1,false))?.type==='quad'&&pick(hintG)===null,'human hint still uses original strategy');
 let soloWins=0,teamWins=0;
 for(let k=0;k<250;k++){
- const g=E.start([{name:'Human'},{name:'Bot 1',bot:true},{name:'Bot 2',bot:true},{name:'Bot 3',bot:true}]);
+ const g=startOrdinary([{name:'Human'},{name:'Bot 1',bot:true},{name:'Bot 2',bot:true},{name:'Bot 3',bot:true}]);
  const initial=g.hands.map(h=>new Set(h));
  let steps=0;
  while(g.winner===null&&steps++<300){

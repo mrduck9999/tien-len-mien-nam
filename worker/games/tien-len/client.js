@@ -40,7 +40,8 @@ export function Client(){
  setInterval(updateClock,200);
 
  function fmt(n){return n>0?'+'+n:String(n??0)}
- function rankText(p){return !p?'Đang chơi':p.white?'Thua trắng':p.rank===1?'Về nhất':p.rank===(g?.players.length||4)?'Về chót':p.rank===2?'Về nhì':'Về ba'}
+ function instantText(reason){return reason==='four-twos'?'4 heo (bốn lá 2)':reason==='six-pairs'?'6 đôi (sáu hạng khác nhau)':''}
+ function rankText(p){return !p?'Đang chơi':p.instant?(p.rank===1?'Tới trắng':'Thua do tới trắng'):p.white?'Thua trắng':p.rank===1?'Về nhất':p.rank===(g?.players.length||4)?'Về chót':p.rank===2?'Về nhì':'Về ba'}
  function renderScores(){
   const placements=g.placements||[],scores=g.scores||E.totals(g),delta=g.roundPoints||E.deltas(g);
   const root=$('scoreList');root.replaceChildren();
@@ -48,7 +49,7 @@ export function Client(){
   const body=$('roundScoreBody'),head=$('roundScoreHead'),foot=$('roundScoreFoot');
   const setRow=(parent,title,vals,cls='',detail=null)=>{const tr=document.createElement('tr');tr.className=cls;const th=document.createElement('th');th.scope='row';th.textContent=title;tr.append(th);vals.forEach((n,i)=>{const td=document.createElement('td');td.textContent=fmt(n);td.className=n>0?'positive':n<0?'negative':'';if(detail)td.title=detail(i);tr.append(td)});parent.append(tr)};
   head.replaceChildren();const hr=document.createElement('tr');const h0=document.createElement('th');h0.textContent='Ván';hr.append(h0);g.players.forEach((p,i)=>{const h=document.createElement('th');h.scope='col';h.textContent=p.name+(i===you?' (Bạn)':'');hr.append(h)});head.append(hr);
-  body.replaceChildren();for (const rec of g.scoreHistory||[])setRow(body,'Ván '+rec.round,rec.points,'',i=>'Hạng '+fmt(rec.rankPoints?.[i])+' · Chặt heo '+fmt(rec.chopPoints?.[i]));
+  body.replaceChildren();for (const rec of g.scoreHistory||[])setRow(body,'Ván '+rec.round+(rec.instantWin?' · Tới trắng':''),rec.points,'',i=>'Hạng '+fmt(rec.rankPoints?.[i])+' · Chặt heo '+fmt(rec.chopPoints?.[i]));
   if(g.winner===null)setRow(body,'Ván '+g.round+' · đang chơi',delta,'current-round',i=>'Hạng '+fmt(g.rankPoints?.[i])+' · Chặt heo '+fmt(g.chopPoints?.[i]));
   foot.replaceChildren();setRow(foot,'TỔNG ĐIỂM',scores,'score-total');
   const rp=placements[you];$('myResult').textContent=rp?rankText(rp)+' · '+fmt(rp.points)+' điểm hạng':'';
@@ -66,14 +67,14 @@ export function Client(){
   for(let k=1;k<=3;k++){const el=$('op'+k),offset=mapping[k-1];el.hidden=offset===null;if(offset===null)continue;const i=(you+offset)%num,pass=g.passed.includes(i);el.classList.toggle('active',g.turn===i&&g.winner===null);el.classList.toggle('placed',!!g.placements?.[i]);el.innerHTML='<div class="avatar">'+esc(g.players[i].name.slice(0,1).toUpperCase())+'</div><div><strong>'+esc(g.players[i].name)+(g.players[i].bot?' · Máy':'')+'</strong><div class="count">'+(g.placements?.[i]?rankText(g.placements[i]):showCounts?counts[i]+' lá ':'Ẩn số lá')+(pass&&!g.placements?.[i]?' · Bỏ lượt':'')+(g.turn===i&&g.winner===null?' · Đang đánh':'')+'</div></div><div class="backs">'+Array.from({length:showCounts?Math.min(5,counts[i]):0},()=>'<i></i>').join('')+'</div>'}
   $('tablecards').innerHTML=g.table.length?g.table.map(c=>card(c)).join(''):'<div class="empty">Bàn trống<br><small>Mở lượt đánh mới</small></div>';
   $('tablelabel').textContent=g.table.length?(g.players[g.last].name+' · '+E.typeName(E.classify(g.table).type)):'Lượt mới';
-  $('turnLabel').textContent=g.winner!==null?g.players[g.winner].name+' về nhất!':g.placements?.[you]?rankText(g.placements[you])+' · Chờ xếp hạng':g.turn===you?'Đến lượt bạn':g.players[g.turn].name+' đang suy nghĩ';
+  $('turnLabel').textContent=g.winner!==null?g.players[g.winner].name+(g.instantWin?' tới trắng!':' về nhất!'):g.placements?.[you]?rankText(g.placements[you])+' · Chờ xếp hạng':g.turn===you?'Đến lượt bạn':g.players[g.turn].name+' đang suy nghĩ';
   $('turnLabel').classList.toggle('mine',g.turn===you&&g.winner===null);
   const h=g.hands[you];picked=new Set([...picked].filter(c=>h.includes(c)));$('handCount').textContent=h.length+' lá';$('hand').innerHTML=h.map(c=>card(c,true)).join('');
   $('hand').querySelectorAll('[data-card]').forEach(b=>b.onclick=()=>{if(g.placements?.[you]||g.winner!==null)return;const c=Number(b.dataset.card);picked.has(c)?picked.delete(c):picked.add(c);render()});
   const own=g.turn===you&&g.winner===null&&!g.placements?.[you],sel=[...picked],cl=E.classify(sel),ok=!!cl&&(!g.first||sel.includes(g.firstCard??0))&&E.beats(cl,E.classify(g.table));$('play').disabled=!own||!ok||busy;$('pass').disabled=!own||!g.table.length||busy;$('hint').disabled=!own||busy;$('clear').disabled=!picked.size;
   $('selection').textContent=sel.length?(cl?E.typeName(cl.type)+' · '+sel.length+' lá':'Bộ không hợp lệ'):(g.first&&own?'Lượt đầu phải có '+E.label(g.firstCard??0):'Chọn bài để đánh');
   $('history').textContent=g.winner!==null?'Kết thúc ván.':(g.history||[]).slice(-3).map(x=>x.reset?'Mở lượt mới':x.finish?g.players[x.i].name+' '+(x.white?'thua trắng':'về '+x.rank)+' ('+fmt(x.points)+')':g.players[x.i].name+(x.pass?(x.auto?' hết giờ, tự bỏ lượt':' bỏ lượt'):(x.auto?' tự đánh ':' đánh ')+x.cards.map(E.label).join(' '))).join('  •  ');
-  updateClock();showChop();renderChat();$('winner').hidden=g.winner===null;if(g.winner!==null){$('winnerName').textContent=g.winner===you?'Bạn về nhất!':g.players[g.winner].name+' về nhất';$('next').hidden=mode==='room'&&!room.host}
+  updateClock();showChop();renderChat();$('winner').hidden=g.winner===null;if(g.winner!==null){const title=(g.winner===you?'Bạn':g.players[g.winner].name)+(g.instantWin?' tới trắng!':' về nhất!'),reason=g.instantWin?'Có '+instantText(g.instantWin)+' ngay khi chia bài. Mỗi người còn lại −1 điểm; người thắng +'+(g.players.length-1)+' điểm.':'Ván đấu đã kết thúc';if($('winnerName').textContent!==title)$('winnerName').textContent=title;if($('winnerReason').textContent!==reason)$('winnerReason').textContent=reason;$('next').hidden=mode==='room'&&!room.host}
  }
  function scheduleBot(){clearTimeout(botTimer);if(mode!=='solo'||!g||g.winner!==null||g.turn===you)return;let stamp=epoch;botTimer=setTimeout(()=>{if(stamp!==epoch||mode!=='solo')return;const i=g.turn,a=E.suggest(g,i,true);try{E.move(g,i,a||[],!a)}catch(e){status(e.message,true);return}render();scheduleBot()},650+Math.random()*400)}
  function solo(){reset();mode='solo';you=0;g=E.start(names.map((name,i)=>({name,bot:i>0})));status('Chọn bài và đánh khi đến lượt.');render();scheduleBot()}
@@ -96,7 +97,7 @@ export function Client(){
  async function roomAction(action,args={}){if(busy||!room)return;busy=true;let ref=room,stamp=epoch;try{let v=await req(action,{code:room.code,...args},room.token);if(stamp!==epoch)return;busy=false;picked.clear();if(action==='leave'){reset();return}accept(v);status('')}catch(e){if(stamp===epoch){$('lobbyError').textContent=e.message;status(e.message,true)}}finally{if(stamp===epoch){busy=false;if(g)render();else if(room)$('start').disabled=!room.host||!room.canStart}}}
  function play(pass){if(!g||g.placements?.[you]||g.winner!==null)return;if(mode==='room')return roomAction('move',{cards:[...picked],pass,rev:latest,gameRev});try{E.move(g,you,[...picked],pass);picked.clear();status('');render();scheduleBot()}catch(e){status(e.message,true)}}
  $('solo').onclick=solo;$('create').onclick=()=>connect('create');$('join').onclick=()=>connect('join');$('start').onclick=()=>roomAction('start');$('play').onclick=()=>play(false);$('pass').onclick=()=>play(true);$('clear').onclick=()=>{picked.clear();render()};$('hint').onclick=()=>{const a=E.suggest(g,you);if(!a){status('Không có bộ bài phù hợp. Bạn có thể bỏ lượt.');return}picked=new Set(a);render();status('Đã chọn bộ bài gợi ý.')};
- $('next').onclick=()=>{if(mode==='room')return roomAction('start');const prior=g;g=E.start(prior.players,prior.winner,E.totals(prior),prior.rules,prior.scoreHistory||[]);g.round=prior.round+1;picked.clear();render();scheduleBot()};
+ $('next').onclick=()=>{if(mode==='room')return roomAction('start');const prior=g;g=E.start(prior.players,prior.winner,E.totals(prior),prior.rules,prior.scoreHistory||[],prior.round+1);picked.clear();render();scheduleBot()};
  $('back').onclick=()=>{if(mode==='room'&&g&&g.winner===null){if(confirm('Ván đang chơi. Quay về vẫn giữ ghế để nối lại?')){clearInterval(poll);mode='';g=null;toggleGame(false);$('waiting').hidden=true;$('lobbyActions').hidden=false; $('resume').hidden=false;}return}reset()};$('leave').onclick=()=>roomAction('leave');
  function copy(){if(!room)return;navigator.clipboard?.writeText(room.code).then(()=>{$('copy').textContent='Đã chép';setTimeout(()=>$('copy').textContent='Sao chép mã',1500)}).catch(()=>{});}
  $('copy').onclick=copy;$('copyGame').onclick=copy;

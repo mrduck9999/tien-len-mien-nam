@@ -40,10 +40,30 @@ export function Engine(){
  function nextRank(g){return g.placements.filter(p=>p&&!p.white).length+1}
  function totals(g){scoreState(g);return g.baseScores.map((p,i)=>p+g.rankPoints[i]+g.chopPoints[i])}
  function deltas(g){scoreState(g);return g.rankPoints.map((p,i)=>p+g.chopPoints[i])}
- function start(players,prev=null,baseScores=null,rules=null,scoreHistory=[]){
+ // "6 đôi" means six different ranks each containing a pair (not two
+ // pairs from one tứ quý). The 13 dealt cards remain private and unchanged.
+ function instantReason(hand){
+  if(hand.length!==13)return null;
+  const counts=Array(13).fill(0);for(const c of hand)counts[rank(c)]++;
+  return counts[12]===4?'four-twos':counts.filter(n=>n>=2).length>=6?'six-pairs':null;
+ }
+ function finishLedger(g){
+  if(!g.scoreHistory.some(r=>r.round===g.round))g.scoreHistory.push({round:g.round,points:deltas(g).slice(),rankPoints:g.rankPoints.slice(),chopPoints:g.chopPoints.slice(),placements:g.placements.map(p=>({...p})),...(g.instantWin?{instantWin:g.instantWin,winner:g.winner}:{})});
+ }
+ function settleInitial(g){
+  const n=g.players.length;
+  // If multiple players qualify, the first in opening-turn order wins.
+  for(let offset=0;offset<n;offset++){
+   const i=(g.turn+offset)%n,reason=instantReason(g.hands[i]);if(!reason)continue;
+   g.instantWin=reason;g.winner=i;g.firstWinner=i;g.turn=i;g.first=false;
+   for(let j=0;j<n;j++){const won=j===i,points=won?n-1:-1;g.placements[j]={rank:won?1:n,white:false,instant:true,points};g.rankPoints[j]=points;g.history.push({finish:true,i:j,rank:won?1:n,white:false,instant:true,points});}
+   finishLedger(g);break;
+  }return g;
+ }
+ function start(players,prev=null,baseScores=null,rules=null,scoreHistory=[],round=(scoreHistory.at(-1)?.round||0)+1){
   if(players.length<2||players.length>4)throw Error('Bàn cần từ 2 đến 4 người.');
   const d=shuffle(),hands=players.map((_,i)=>sort(d.slice(i*13,i*13+13))),firstCard=Math.min(...hands.flat()),n=players.length;
-  return {players,hands,turn:prev===null?hands.findIndex(h=>h.includes(firstCard)):prev,first:prev===null,firstCard,table:[],last:-1,passed:[],winner:null,firstWinner:null,history:[],round:1,seq:0,chop:null,scoreHistory:scoreHistory.slice(),placements:Array(n).fill(null),rankPoints:Array(n).fill(0),chopPoints:Array(n).fill(0),baseScores:baseScores?.slice(0,n)||Array(n).fill(0),rules:rules||{black:1,red:2}};
+  return settleInitial({players,hands,turn:prev===null?hands.findIndex(h=>h.includes(firstCard)):prev,first:prev===null,firstCard,table:[],last:-1,passed:[],winner:null,firstWinner:null,history:[],round,seq:0,chop:null,instantWin:null,scoreHistory:scoreHistory.slice(),placements:Array(n).fill(null),rankPoints:Array(n).fill(0),chopPoints:Array(n).fill(0),baseScores:baseScores?.slice(0,n)||Array(n).fill(0),rules:rules||{black:1,red:2}});
  }
  function move(g,i,cards,pass=false,auto=false){
   scoreState(g);
@@ -79,7 +99,7 @@ export function Engine(){
   if(remaining.length<=1){
    // Last remaining active seat is ranked immediately. White-outs already rank last.
    if(remaining.length===1)rankSeat(g,remaining[0],nextRank(g));
-   g.winner=g.firstWinner??i;g.turn=g.winner;g.table=[];g.passed=[];g.last=-1;if(!g.scoreHistory.some(r=>r.round===g.round))g.scoreHistory.push({round:g.round,points:deltas(g).slice(),rankPoints:g.rankPoints.slice(),chopPoints:g.chopPoints.slice(),placements:g.placements.map(p=>({...p}))});
+   g.winner=g.firstWinner??i;g.turn=g.winner;g.table=[];g.passed=[];g.last=-1;finishLedger(g);
   }else{
    const responders=remaining.filter(j=>j!==g.last&&!g.passed.includes(j));
    const nextFrom=(idx,list)=>{for(let k=1;k<=num;k++){const j=(idx+k+num)%num;if(list.includes(j))return j;}return list[0]};
@@ -191,6 +211,7 @@ export function Engine(){
   return plays.sort((a,b)=>b.combo.hi-a.combo.hi||b.cards.length-a.cards.length)[0].cards;
  }
  function suggest(g,i,bot=false){
+  if(g.winner!==null)return null;
   const table=classify(g.table);
   const list=candidates(g.hands[i]).filter(a=>(!g.first||a.includes(g.firstCard??0))&&beats(classify(a),table));
   if(!list.length)return null;
@@ -198,5 +219,5 @@ export function Engine(){
   return bot?teamSuggest(g,i,list,table):list[0];
  }
  const typeName=t=>({single:'Bài lẻ',pair:'Đôi',triple:'Sám',quad:'Tứ quý',straight:'Sảnh',pairs:'Đôi thông'})[t]||'';
- return {sort,rank,suit,label,classify,beats,start,move,suggest,typeName,scoreState,active,totals,deltas,scoreForRank};
+ return {sort,rank,suit,label,classify,beats,start,move,suggest,typeName,scoreState,active,totals,deltas,scoreForRank,instantReason};
 }
