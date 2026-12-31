@@ -1,6 +1,6 @@
 import {Engine} from './engine.js';
 export function Client(){
- const E=Engine(),$=id=>document.getElementById(id);let mode='',g=null,you=0,picked=new Set(),room=null,busy=false,botTimer=null,poll=null,epoch=0,latest=-1,gameRev=-1,clockOffset=0,deadline=null,cinemaKey='',cinemaTimer=null,videoStarted=false,cinemaGeneration=0,previousFocus=null,reactionKey='',extraAutoKey='',soloExtraKey='',soloExtraDeadline=null,editRecord=null,chatSeen=-1,chatBusy=false,chatTarget=null,pollPending=false,directoryPending=false;
+ const E=Engine(),$=id=>document.getElementById(id);let mode='',g=null,you=0,picked=new Set(),room=null,busy=false,botTimer=null,poll=null,epoch=0,latest=-1,gameRev=-1,clockOffset=0,deadline=null,cinemaKey='',cinemaTimer=null,videoStarted=false,cinemaGeneration=0,previousFocus=null,reactionKey='',extraAutoKey='',soloExtraKey='',soloExtraDeadline=null,editRecord=null,chatSeen=-1,chatBusy=false,chatTarget=null,pollPending=false,directoryPending=false,passwordTarget=null;
  const names=['Bạn','Minh','Linh','Phong'];
  function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
  function card(c,select=false){const red=E.suit(c)>=2,l=E.label(c);return '<button class="card '+(red?'red ':'')+(picked.has(c)&&select?'chosen':'')+'" '+(select?'data-card="'+c+'" aria-pressed="'+picked.has(c)+'"':'tabindex="-1"')+' aria-label="'+l+'"><span>'+l.slice(0,-1)+'</span><b>'+l.slice(-1)+'</b><small>'+l+'</small></button>'}
@@ -194,7 +194,7 @@ $('handCount').textContent=h.length+' lá';$('hand').innerHTML=h.map(c=>card(c,t
  function scheduleBot(){clearTimeout(botTimer);if(mode!=='solo'||!g||g.winner!==null||g.turn===you)return;let stamp=epoch;botTimer=setTimeout(()=>{if(stamp!==epoch||mode!=='solo')return;if(cinemaEvent()){scheduleBot();return}const i=g.turn,a=E.suggest(g,i,true);try{E.move(g,i,a||[],!a)}catch(e){status(e.message,true);return}render();scheduleBot()},Math.max(0,(g.chop?.cinemaEnd||0)-now())+650+Math.random()*400)}
  function solo(){reset();mode='solo';you=0;g=E.start(names.map((name,i)=>({name,bot:i>0})));status('Chọn bài và đánh khi đến lượt.');render();scheduleBot()}
  function reset(){stopCinema();clearReactions();clearRankReactions();extraAutoKey='';soloExtraKey='';soloExtraDeadline=null;editRecord=null;epoch++;clearInterval(poll);clearTimeout(botTimer);deadline=null;gameRev=-1;chatSeen=-1;chatTarget=null;poll=null;pollPending=false;botTimer=null;g=null;room=null;mode='';picked.clear();latest=-1;busy=false;chatBusy=false;sessionStorage.removeItem('tlroom');$('waiting').hidden=true;$('queueWaiting').hidden=true;$('lobbyActions').hidden=false;$('winner').hidden=true;$('resume').hidden=true;toggleGame(false);refreshRooms()}
- async function req(path,body=null,t=null){let headers={};if(t)headers.authorization='Bearer '+t;if(body)headers['content-type']='application/json';let r=await fetch('/api/'+path,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{})});let v=await r.json();if(!r.ok){const err=Error(v.error||'Có lỗi kết nối.');err.status=r.status;throw err};return v}
+ async function req(path,body=null,t=null){let headers={};if(t)headers.authorization='Bearer '+t;if(body)headers['content-type']='application/json';let r=await fetch('/api/'+path,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{})});let v=await r.json();if(!r.ok){const err=Error(v.error||'Có lỗi kết nối.');err.status=r.status;err.reason=v.reason;throw err};return v}
  function accept(v){
   if(v.rev<latest)return;
   if(v.waiting){
@@ -230,21 +230,37 @@ $('handCount').textContent=h.length+' lá';$('hand').innerHTML=h.map(c=>card(c,t
     const state=r.status==='lobby'?'Đang chờ':r.status==='playing'?'Đang chơi':'Giữa hai ván';
     detail.textContent=state+' · '+r.seats+'/4 ghế · '+r.bots+' bot'+(r.queued?' · '+r.queued+' người chờ':'');
     info.append(name,detail);const btn=document.createElement('button');btn.type='button';btn.className='green';
-    btn.disabled=!['join','queue'].includes(r.action);btn.textContent=r.action==='locked'?'Có mật khẩu':r.action==='join'?'Tham gia':r.action==='queue'?'Chờ ván sau':r.status==='lobby'?'Đã đủ ghế':'Không còn bot';
-    if(r.locked)btn.title='Nhập mã phòng và mật khẩu trong ô tham gia.';
-    btn.onclick=()=>connect('join',true,r.code);row.append(info,btn);list.append(row);
+    const lockedOpen=r.locked&&r.status==='lobby'&&r.open>0;
+    btn.disabled=!lockedOpen&&!['join','queue'].includes(r.action);
+    btn.textContent=lockedOpen?'🔒 Tham gia':r.locked?(r.status==='lobby'?'Đã đủ ghế':'Đang chơi'):(r.action==='join'?'Tham gia':r.action==='queue'?'Chờ ván sau':r.status==='lobby'?'Đã đủ ghế':'Không còn bot');
+    if(lockedOpen)btn.title='Nhập mật khẩu phòng';
+    btn.onclick=()=>lockedOpen?openJoinPassword(r.code,true):connect('join',true,r.code);row.append(info,btn);list.append(row);
    }
   }catch(e){if(!mode)$('directoryStatus').textContent='Không tải được danh sách phòng. Thử lại.'}
   finally{directoryPending=false}
  }
- async function connect(action,fromDirectory=false,selectedCode=null){
-  if(busy||mode==='queue')return;busy=true;let stamp=++epoch;$('lobbyError').textContent='';
-  const params={name:$('playerName').value,code:selectedCode||$('joinCode').value,...(action==='create'?{timeoutSeconds:$('timeoutSeconds').value,blackPoints:$('blackPoints').value,rot:$('rotEnabled').checked,stackChops:$('stackChops').checked,pairTwoChop:$('pairTwoChop').checked,showOpponentCounts:$('showOpponentCounts').checked,listed:$('listedRoom').checked,password:$('createPassword').value}:{directory:fromDirectory,password:fromDirectory?'':$('joinPassword').value})};
+ function openJoinPassword(code,fromDirectory){
+  passwordTarget={code:String(code).trim().toUpperCase(),fromDirectory};
+  $('joinPasswordCode').textContent=passwordTarget.code;$('joinPasswordInput').value='';$('joinPasswordError').textContent='';
+  const d=$('joinPasswordDialog');if(!d.open)d.showModal();$('joinPasswordInput').focus();
+ }
+ function closeJoinPassword(){const d=$('joinPasswordDialog');if(d.open)d.close();passwordTarget=null;$('joinPasswordInput').value='';$('joinPasswordError').textContent=''}
+ $('joinPasswordForm').onsubmit=e=>{e.preventDefault();if(passwordTarget&&!busy)connect('join',passwordTarget.fromDirectory,passwordTarget.code,$('joinPasswordInput').value)};
+ $('joinPasswordCancel').onclick=()=>{if(!busy)closeJoinPassword()};
+ $('joinPasswordDialog').addEventListener('cancel',e=>{if(busy)e.preventDefault();else closeJoinPassword()});
+ async function connect(action,fromDirectory=false,selectedCode=null,password=''){
+  if(busy||mode==='queue')return;busy=true;let stamp=++epoch;$('lobbyError').textContent='';if($('joinPasswordDialog').open){$('joinPasswordSubmit').disabled=true;$('joinPasswordCancel').disabled=true;$('joinPasswordError').textContent=''}
+  const params={name:$('playerName').value,code:selectedCode||$('joinCode').value,...(action==='create'?{timeoutSeconds:$('timeoutSeconds').value,blackPoints:$('blackPoints').value,rot:$('rotEnabled').checked,stackChops:$('stackChops').checked,pairTwoChop:$('pairTwoChop').checked,showOpponentCounts:$('showOpponentCounts').checked,listed:$('listedRoom').checked,password:$('createPassword').value}:{directory:fromDirectory,password})};
   try{
    const v=await req(action,params);if(stamp!==epoch)return;mode=v.waiting?'queue':'room';room={token:v.token,code:v.code,waiting:!!v.waiting};
-   sessionStorage.setItem('tlroom',JSON.stringify(room));$('createPassword').value='';$('joinPassword').value='';latest=-1;busy=false;
+   sessionStorage.setItem('tlroom',JSON.stringify(room));$('createPassword').value='';closeJoinPassword();latest=-1;busy=false;
    accept(v);startPoll();
-  }catch(e){$('lobbyError').textContent=e.message;refreshRooms()}finally{if(stamp===epoch)busy=false}
+  }catch(e){
+   if(action==='join'&&e.reason==='password_required'&&!passwordTarget)openJoinPassword(params.code,fromDirectory);
+   else if(action==='join'&&passwordTarget&&$('joinPasswordDialog').open){$('joinPasswordError').textContent=e.message;$('joinPasswordInput').select()}
+   else $('lobbyError').textContent=e.message;
+   refreshRooms()
+  }finally{if(stamp===epoch){busy=false;$('joinPasswordSubmit').disabled=false;$('joinPasswordCancel').disabled=false}}
  }
  function startPoll(){
   clearInterval(poll);pollPending=false;poll=setInterval(async()=>{

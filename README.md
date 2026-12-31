@@ -1,4 +1,4 @@
-# AnhemBanker · Game Hub (Giaitri v8.1.0)
+# AnhemBanker · Game Hub (Giaitri v8.1.1)
 
 Năm tab độc lập: [Tiến Lên](/), [Cờ cá ngựa](/ludo), [Cờ vua](/chess), [Cờ tướng](/xiangqi), [Moto Rush](/moto). Chơi giải trí bằng điểm; không có tiền cược. Bản online: https://giaitri.anhembanker.workers.dev/.
 
@@ -24,7 +24,7 @@ Cloudflare Worker giaitri; giữ route workers.dev miễn phí, previews tắt; 
 
 ## Tiến Lên v8.1.0: phòng công khai và hàng chờ
 
-Phòng mới mặc định hiển thị trong danh sách công khai (chủ phòng có thể tắt); phòng cũ tiếp tục vào bằng mã. Phòng có mật khẩu bị khóa trên danh sách, chỉ nhập mã và mật khẩu đúng mới vào sảnh trước khi bắt đầu. Danh sách chỉ hiển thị mã, trạng thái, số ghế/bot/người chờ; không lộ danh tính, token, bài hay mật khẩu. Phòng đang chơi còn bot có thể nhận người chờ theo FIFO, không xem bài hoặc tham gia ván hiện tại. Khi chủ phòng bắt đầu ván tiếp theo, người đang chờ còn kết nối thay thế ghế bot. Đội hình thay đổi thì lịch sử trận mới bắt đầu từ ván 1 và điểm nền mọi ghế bằng 0; nếu không thay người thì vẫn cộng dồn. Bảng điểm cũ được lưu giới hạn trên máy chủ. Hàng chờ có thể hủy hoặc hết hạn nếu mất kết nối.
+Phòng mới mặc định hiển thị trong danh sách công khai (chủ phòng có thể tắt); phòng cũ tiếp tục vào bằng mã. Phòng có mật khẩu mở popup khi bấm tham gia hoặc nhập mã phòng; phải nhập mật khẩu đúng mới vào sảnh trước khi bắt đầu. Phòng khóa đã bắt đầu không nhận hàng chờ. Danh sách chỉ hiển thị mã, trạng thái, số ghế/bot/người chờ; không lộ danh tính, token, bài hay mật khẩu. Phòng đang chơi còn bot có thể nhận người chờ theo FIFO, không xem bài hoặc tham gia ván hiện tại. Khi chủ phòng bắt đầu ván tiếp theo, người đang chờ còn kết nối thay thế ghế bot. Đội hình thay đổi thì lịch sử trận mới bắt đầu từ ván 1 và điểm nền mọi ghế bằng 0; nếu không thay người thì vẫn cộng dồn. Bảng điểm cũ được lưu giới hạn trên máy chủ. Hàng chờ có thể hủy hoặc hết hạn nếu mất kết nối.
 
 Về nhất: chọn ngẫu nhiên smile_1 hoặc smile_2 một lần, đồng bộ tất cả trình duyệt. Về chót: sos_1. Hiện hoạt ảnh tại đúng ghế (cả solo và online), không lẫn cinematic chặt heo, không phát lại sau khi hết thời gian. Hai ảnh bổ sung do chủ dự án cung cấp.
 ## CI/CD tự động (GitHub Actions)

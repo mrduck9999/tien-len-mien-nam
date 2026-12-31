@@ -20,7 +20,9 @@ test('public directory exact metadata only, hidden code joins, password salt/has
  assert.ok((await call('join',{code:b.code,name:'X'})).token);
  await call('join',{code:c.code,name:'X'},'',403);
  await call('join',{code:c.code,name:'X',password:'bad'},'',403);
- await call('join',{code:c.code,name:'X',password:'secret-A',directory:true},'',403);
+ const missing=await call('join',{code:c.code,name:'X',directory:true},'',403);assert.equal(missing.reason,'password_required');
+ const wrong=await call('join',{code:c.code,name:'X',password:'wrong',directory:true},'',403);assert.equal(wrong.reason,'password_invalid');
+ const lockedJoin=await call('join',{code:c.code,name:'X',password:'secret-A',directory:true});assert.ok(lockedJoin.token);assert.equal(lockedJoin.locked,true);
  const join=await call('join',{code:c.code,name:'X',password:'secret-A'});assert.ok(join.token);assert.equal(join.locked,true);
  const r1=JSON.parse((await env.DB.prepare('SELECT state FROM rooms WHERE code=?').bind(c.code).first()).state),r2=JSON.parse((await env.DB.prepare('SELECT state FROM rooms WHERE code=?').bind(d.code).first()).state);
  assert.ok(r1.passwordKey.salt&&r1.passwordKey.hash);assert.notEqual(r1.passwordKey.salt,r2.passwordKey.salt);assert.notEqual(r1.passwordKey.hash,r2.passwordKey.hash);assert.ok(!JSON.stringify(r1).includes('secret-A'));

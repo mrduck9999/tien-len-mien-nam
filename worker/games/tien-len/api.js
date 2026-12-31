@@ -122,15 +122,16 @@ async function api(req,env){
   if(path==='/api/join'){
    // Expensive key derivation happens before CAS. The immutable key is checked again inside CAS.
    const initial=await readRoom(env.DB,c);if(!initial)throw Error('Ph\u00f2ng kh\u00f4ng t\u1ed3n t\u1ea1i ho\u1eb7c \u0111\u00e3 h\u1ebft h\u1ea1n.');
-   if(b.directory===true&&(!listed(initial.state)||locked(initial.state)))return json({error:'Kh\u00f4ng th\u1ec3 tham gia ph\u00f2ng n\u00e0y t\u1eeb danh s\u00e1ch c\u00f4ng khai.'},403);
+   if(b.directory===true&&!listed(initial.state))return json({error:'Kh\u00f4ng th\u1ec3 tham gia ph\u00f2ng n\u00e0y t\u1eeb danh s\u00e1ch c\u00f4ng khai.'},403);
    const initialKey=initial.state.passwordKey||null;
    if(initialKey){
     const password=passwordInput(b.password);
-    if(!password||!hashEqual(await passwordDigest(password,initialKey.salt),initialKey.hash))return json({error:'M\u1eadt kh\u1ea9u ph\u00f2ng kh\u00f4ng \u0111\u00fang.'},403);
+    if(!password)return json({error:'Ph\u00f2ng y\u00eau c\u1ea7u m\u1eadt kh\u1ea9u.',reason:'password_required'},403);
+    if(!hashEqual(await passwordDigest(password,initialKey.salt),initialKey.hash))return json({error:'M\u1eadt kh\u1ea9u ph\u00f2ng kh\u00f4ng \u0111\u00fang.',reason:'password_invalid'},403);
    }
    const p={name:cleanName(b.name),token:token()};
    const r=await mutate(env.DB,c,s=>{
-    if(b.directory===true&&(!listed(s)||locked(s)))throw Error('Kh\u00f4ng th\u1ec3 tham gia ph\u00f2ng n\u00e0y t\u1eeb danh s\u00e1ch c\u00f4ng khai.');
+    if(b.directory===true&&!listed(s))throw Error('Kh\u00f4ng th\u1ec3 tham gia ph\u00f2ng n\u00e0y t\u1eeb danh s\u00e1ch c\u00f4ng khai.');
     if(JSON.stringify(s.passwordKey||null)!==JSON.stringify(initialKey))throw Error('Ph\u00f2ng \u0111\u00e3 thay \u0111\u1ed5i. Th\u1eed l\u1ea1i.');
     s.waiters=activeWaiters(s);
     if(t&&seat(s,t)>=0)return t;const old=t&&s.waiters.find(w=>w.token===t);if(old){old.heartbeat=Date.now();return t}

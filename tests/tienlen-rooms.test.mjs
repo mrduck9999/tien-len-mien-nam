@@ -31,7 +31,9 @@ test('directory only lists recent explicitly public six-character Tiến Lên me
   const sec=await raw(DB,locked.code);assert.equal(typeof sec.passwordKey.hash,'string');assert.equal(sec.passwordKey.hash.length,64);assert.equal(sec.passwordKey.salt.length,32);assert.ok(!JSON.stringify(sec).includes('abc123!'));
   const locked2=await create(call,{password:'abc123!'});const sec2=await raw(DB,locked2.code);assert.notEqual(sec.passwordKey.salt,sec2.passwordKey.salt);assert.notEqual(sec.passwordKey.hash,sec2.passwordKey.hash);
   for(const password of [undefined,'wrong','abc123! '])assert.equal((await call('join',{code:locked.code,name:'No access',password})).status,403);
-  assert.equal((await call('join',{code:locked.code,name:'Directory',password:'abc123!',directory:true})).status,403);
+  const missing=await call('join',{code:locked.code,name:'Directory',directory:true});assert.equal(missing.status,403);assert.equal(missing.body.reason,'password_required');
+  const wrong=await call('join',{code:locked.code,name:'Directory',password:'incorrect',directory:true});assert.equal(wrong.status,403);assert.equal(wrong.body.reason,'password_invalid');
+  assert.equal((await call('join',{code:locked.code,name:'Directory',password:'abc123!',directory:true})).status,200);
   assert.equal((await call('join',{code:locked.code,name:'Direct',password:'abc123!'})).status,200);
   assert.equal((await call('join',{code:hidden.code,name:'Directory',directory:true})).status,403);
   assert.equal((await call('join',{code:hidden.code,name:'Direct'})).status,200);
