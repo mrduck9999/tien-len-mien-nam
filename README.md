@@ -1,4 +1,4 @@
-# AnhemBanker · Game Hub (Giaitri v8.0.1)
+# AnhemBanker · Game Hub (Giaitri v8.0.2)
 
 Năm tab độc lập: [Tiến Lên](/), [Cờ cá ngựa](/ludo), [Cờ vua](/chess), [Cờ tướng](/xiangqi), [Moto Rush](/moto). Chơi giải trí bằng điểm; không có tiền cược. Bản online: https://giaitri.anhembanker.workers.dev/.
 
@@ -20,4 +20,4 @@ Hiệu ứng chặt heo: màn đen 1,1 giây đồng bộ + video VP9 alpha 8 gi
 
 Node >=24, npm ci, npm test, npm run build, npm run validate. npm run dev: SQLite local, không dùng DB production. Chrome tests: node scripts/test-three-pairs-browser.mjs, node scripts/test-instant-win-browser.mjs, node scripts/test-mate-browser.mjs, node scripts/test-moto-browser.mjs. Các fixture chỉ chạy cục bộ.
 
-Cloudflare Worker giaitri; giữ route workers.dev miễn phí, previews tắt; D1 hiện có tien-len-mien-nam-v5. Đặt biến NODE_VERSION=24 và TIENLEN_D1_ID bằng UUID database hiện có. Build npm test && npm run build && npm run validate && npm run build:cloudflare, deploy npm run deploy:prebuilt. Không tự tạo DB, không tự chạy migration, giữ bản Worker cũ tien-len-mien-nam. Repo GitHub là nguồn triển khai; kết nối Builds tự động cần quyền riêng cho repo. Bump worker/shared/release.js mỗi lần phát hành.
+Cloudflare Worker giaitri; giữ route workers.dev miễn phí, previews tắt; D1 hiện có tien-len-mien-nam-v5. Đặt biến NODE_VERSION=24 và TIENLEN_D1_ID bằng UUID database hiện có. Build npm test && npm run build && npm run validate && npm run build:cloudflare, deploy npm run deploy:prebuilt. Không tự tạo DB, không tự chạy migration, giữ bản Worker cũ tien-len-mien-nam. Repo GitHub là nguồn triển khai; kết nối Builds tự động cần quyền riêng cho repo. Bump HUB_VERSION mỗi lần phát hành; trong GAME_RELEASES chỉ tăng version và ngày cập nhật của game có thay đổi code/luật/asset. Menu hiển thị version riêng từng tab, cả desktop và mobile.

@@ -1,5 +1,5 @@
 import {motoCommit,motoSha256,motoHTML} from '../worker/games/moto-release.js';
-import {HUB_VERSION} from '../worker/shared/release.js';
+import {HUB_VERSION,GAME_RELEASES} from '../worker/shared/release.js';
 import {createHash} from 'node:crypto';
 // Optional real Chrome smoke. Uses a fresh profile and in-memory SQLite only.
 import assert from 'node:assert/strict';
@@ -39,6 +39,7 @@ try{
  assert.equal(await t.ev("document.querySelectorAll('nav a').length"),5);
  assert.equal(await t.ev("document.querySelector('meta[name=moto-source-commit]').content"),motoCommit);
  assert.equal(await t.ev("document.querySelector('.hub-version').textContent"),HUB_VERSION);
+ assert.equal(await t.ev("document.querySelector('nav a[aria-current=page] .game-version').textContent"),GAME_RELEASES['/moto'].version);
  assert.equal(createHash('sha256').update(motoHTML).digest('hex'),motoSha256);
  assert.ok(motoHTML.includes('sceneryTravel=meters=>meters*4'));
  await t.ev("document.getElementById('sound').click();document.getElementById('setup').requestSubmit()");
