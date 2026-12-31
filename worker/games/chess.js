@@ -94,7 +94,7 @@ export function Chess() {
     const ms=moves(g);
     if(a.claim===true&&Object.keys(a).length===1){
       if(!claimable(g,ms))throw Error('Chưa đủ điều kiện yêu cầu hòa.');
-      g.ended=true;g.winner=null;g.message='Hòa theo yêu cầu hợp lệ.';return;
+      g.ended=true;g.winner=null;g.result='draw-claim';g.message='Hòa theo yêu cầu hợp lệ.';return;
     }
     const m=ms.find(m=>m.from===a.from&&m.to===a.to&&m.promotion===a.promotion&&Object.keys(a).every(k=>['from','to','promotion'].includes(k)));
     if(!m)throw Error('Nước đi không hợp lệ hoặc để vua bị chiếu.');
@@ -104,9 +104,15 @@ export function Chess() {
     if(!g.half||g.castle!==oldCastle)g.repeats={};
     const times=g.repeats[k]=(g.repeats[k]||0)+1;
     const threatened=check(g,g.turn);
-    if(!replies.length){g.ended=true;g.winner=threatened?c:null;g.message=threatened?side(c)+' thắng do chiếu hết.':'Hòa: bên đi không còn nước hợp lệ.';}
-    else if(dead(g.board)||times>=5||g.half>=150){g.ended=true;g.winner=null;g.message=dead(g.board)?'Hòa: không đủ quân để chiếu hết.':times>=5?'Hòa: vị trí lặp 5 lần.':'Hòa theo luật 75 nước.';}
+    if(!replies.length){g.ended=true;g.winner=threatened?c:null;g.result=threatened?'mate':'stalemate';g.message=threatened?side(c)+' thắng do chiếu bí (chiếu hết).':'Hòa: bên đi không còn nước hợp lệ.';}
+    else if(dead(g.board)||times>=5||g.half>=150){g.ended=true;g.winner=null;g.result=dead(g.board)?'draw-material':times>=5?'draw-repetition':'draw-75';g.message=dead(g.board)?'Hòa: không đủ quân để chiếu hết.':times>=5?'Hòa: vị trí lặp 5 lần.':'Hòa theo luật 75 nước.';}
     else g.message=side(c)+' '+coord(m.from)+' → '+coord(m.to)+(m.promotion?' (phong '+name[m.promotion]+')':'')+'. '+(threatened?'Chiếu! ':'')+'Lượt '+side(g.turn)+'.';
+  }
+  // Derive the alert from the position, including old saved games with no extra fields.
+  function status(g){
+    const checked=check(g,g.turn),checkedIndex=checked?g.board.indexOf(piece('k',g.turn)):-1;
+    const kind=g.ended?(g.result==='mate'||g.winner!==null?'mate':'draw'):checked?'check':'';
+    return {kind,checkedIndex,checkedSide:checked?g.turn:null,title:kind==='mate'?'Chiếu bí!':kind==='draw'?'Hòa cờ':kind==='check'?'Chiếu vua!':'',sides:[side(0),side(1)]};
   }
   function bot(g){const ms=legal(g);if(!ms.length)return null;
     const val={p:100,n:310,b:325,r:500,q:900,k:9999};let best=-Infinity,chosen=ms[0];
@@ -119,12 +125,12 @@ export function Chess() {
       if(s>best){best=s;chosen=m;}
     }return chosen;
   }
-  const css=`.board-chess{width:100%;max-width:36rem;margin:auto;color:#192824}.board-chess .ch-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));border-radius:.45rem;overflow:hidden;outline:3px solid #375448;box-shadow:0 8px 26px #0003}.board-chess .ch-sq{padding:0!important;border:0!important;border-radius:0!important;aspect-ratio:1;display:grid;place-items:center;position:relative;min-height:0!important;min-width:0!important;line-height:1;font-size:clamp(1.55rem,7vw,3.8rem);font-family:'Segoe UI Symbol','DejaVu Sans',serif;cursor:pointer;color:#182822;background:#e8e6ce}.board-chess .ch-dark{background:#729388}.board-chess .ch-white{color:#fff8dd;text-shadow:-1px -1px #28352c,1px -1px #28352c,-1px 1px #28352c,1px 1px #28352c}.board-chess .ch-last{box-shadow:inset 0 0 0 3px #f6cb63}.board-chess .ch-sel{background:#f9d367}.board-chess .ch-target:after{content:'';position:absolute;width:30%;height:30%;border-radius:50%;background:#234d46aa}.board-chess .ch-capture:after{width:85%;height:85%;background:transparent;border:3px solid #8b422b}.board-chess .ch-sq:focus-visible{outline:3px solid #183dd8;outline-offset:-4px;z-index:1}.board-chess .ch-coord{position:absolute;left:3px;top:2px;font:600 clamp(7px,1.6vw,11px) system-ui;color:#20382c;text-shadow:none}.board-chess .ch-panel{padding:10px 2px;color:inherit}.board-chess .ch-note{color:var(--game-muted,#a9bbb2);font:500 .86rem system-ui}.board-chess .ch-opt{display:inline-block;margin:.25rem;padding:.5rem .7rem;background:#f3d487;color:#26352d;border-radius:.5rem}`;
+  const css=`.board-chess{width:100%;max-width:36rem;margin:auto;color:#192824}.board-chess .ch-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));border-radius:.45rem;overflow:hidden;outline:3px solid #375448;box-shadow:0 8px 26px #0003}.board-chess .ch-sq{padding:0!important;border:0!important;border-radius:0!important;aspect-ratio:1;display:grid;place-items:center;position:relative;min-height:0!important;min-width:0!important;line-height:1;font-size:clamp(1.55rem,7vw,3.8rem);font-family:'Segoe UI Symbol','DejaVu Sans',serif;cursor:pointer;color:#182822;background:#e8e6ce}.board-chess .ch-dark{background:#729388}.board-chess .ch-white{color:#fff8dd;text-shadow:-1px -1px #28352c,1px -1px #28352c,-1px 1px #28352c,1px 1px #28352c}.board-chess .ch-last{box-shadow:inset 0 0 0 3px #f6cb63}.board-chess .ch-sel{background:#f9d367}.board-chess .ch-target:after{content:'';position:absolute;width:30%;height:30%;border-radius:50%;background:#234d46aa}.board-chess .ch-capture:after{width:85%;height:85%;background:transparent;border:3px solid #8b422b}.board-chess .ch-sq.ch-checked{background:#e06f68;box-shadow:inset 0 0 0 4px #9f1e2d}.board-chess .ch-sq:focus-visible{outline:3px solid #183dd8;outline-offset:-4px;z-index:1}.board-chess .ch-coord{position:absolute;left:3px;top:2px;font:600 clamp(7px,1.6vw,11px) system-ui;color:#20382c;text-shadow:none}.board-chess .ch-panel{padding:10px 2px;color:inherit}.board-chess .ch-note{color:var(--game-muted,#a9bbb2);font:500 .86rem system-ui}.board-chess .ch-opt{display:inline-block;margin:.25rem;padding:.5rem .7rem;background:#f3d487;color:#26352d;border-radius:.5rem}`;
   function render(container,g,{seat,canAct,act}){
     const dom=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e;};
     container.replaceChildren();const wrap=dom('div','board-chess'),grid=dom('div','ch-grid'),panel=dom('div','ch-panel'),note=dom('div','ch-note'),options=dom('div');
     grid.setAttribute('aria-label','Bàn cờ vua');wrap.append(grid,panel);panel.append(note,options);container.append(wrap);
-    const ms=canAct?legal(g):[],buttons=[],flip=seat===1;
+    const ms=canAct?legal(g):[],buttons=[],flip=seat===1,checkedIndex=status(g).checkedIndex;
     let selected=null,locked=false;
     function submit(m){if(!canAct||locked)return;locked=true;Promise.resolve().then(()=>act(m)).finally(()=>{locked=false;}).catch(()=>{});}
     function paint(){
@@ -135,7 +141,7 @@ export function Chess() {
     }
     for(let r=0;r<8;r++)for(let f=0;f<8;f++){
       const i=xy(flip?7-f:f,flip?r:7-r),p=g.board[i],bt=dom('button','ch-sq'+(((i%8+(i>>3))%2===0)?' ch-dark':'')+(p&&owner(p)===0?' ch-white':''));
-      bt.type='button';bt.classList.toggle('ch-last',!!g.last&&(g.last.from===i||g.last.to===i));bt.setAttribute('aria-label',coord(i)+(p?' '+name[p.toLowerCase()]+' '+side(owner(p)):' trống'));
+      bt.type='button';bt.classList.toggle('ch-last',!!g.last&&(g.last.from===i||g.last.to===i));bt.classList.toggle('ch-checked',i===checkedIndex);bt.setAttribute('aria-label',coord(i)+(p?' '+name[p.toLowerCase()]+' '+side(owner(p)):' trống')+(i===checkedIndex?' · bị chiếu':''));
       if(f===0||r===7)bt.append(dom('span','ch-coord',(f===0?String((i>>3)+1):'')+(r===7?letters[i%8]:'')));
       if(p)bt.append(dom('span','ch-piece',glyph[p]+'\uFE0E'));
       buttons[i]=bt;grid.append(bt);
@@ -147,5 +153,5 @@ export function Chess() {
       };
     }paint();
   }
-  return {id:'chess',name:'Cờ vua',minPlayers:2,maxPlayers:2,description:'Hai người, một bàn 64 ô. Bảo vệ vua và chiếu hết đối thủ.',rules:['Trắng đi trước. Chọn một quân rồi chọn ô đích được đánh dấu. Không được để vua mình bị chiếu.','Có nhập thành, bắt tốt qua đường ở ngay nước kế tiếp và phong cấp thành hậu, xe, tượng hoặc mã.','Chiếu hết thì thắng. Hết nước đi khi không bị chiếu thì hòa. Có thể yêu cầu hòa khi vị trí hiện tại đã lặp 3 lần hoặc đủ 50 nước mỗi bên không đi tốt hay ăn quân; không có thủ tục khai trước nước định đi.','Tự hòa khi lặp 5 lần, đủ 75 nước mỗi bên, hoặc trong các thế thiếu quân thường gặp: hai vua, vua và mã/tượng đấu vua, chỉ còn tượng cùng màu ô. Không xử tự động mọi thế khóa quân hoặc dùng đồng hồ thi đấu.'],css,start,legal,apply,bot,render};
+  return {id:'chess',name:'Cờ vua',minPlayers:2,maxPlayers:2,description:'Hai người, một bàn 64 ô. Bảo vệ vua và chiếu hết đối thủ.',rules:['Trắng đi trước. Chọn một quân rồi chọn ô đích được đánh dấu. Không được để vua mình bị chiếu.','Có nhập thành, bắt tốt qua đường ở ngay nước kế tiếp và phong cấp thành hậu, xe, tượng hoặc mã.','Chiếu hết thì thắng. Hết nước đi khi không bị chiếu thì hòa. Có thể yêu cầu hòa khi vị trí hiện tại đã lặp 3 lần hoặc đủ 50 nước mỗi bên không đi tốt hay ăn quân; không có thủ tục khai trước nước định đi.','Tự hòa khi lặp 5 lần, đủ 75 nước mỗi bên, hoặc trong các thế thiếu quân thường gặp: hai vua, vua và mã/tượng đấu vua, chỉ còn tượng cùng màu ô. Không xử tự động mọi thế khóa quân hoặc dùng đồng hồ thi đấu.'],css,start,legal,apply,bot,render,status};
 }

@@ -15,11 +15,23 @@ export function BoardClient(game){
  function rng(){return crypto.getRandomValues(new Uint32Array(1))[0]/4294967296}
  function saveSolo(){try{sessionStorage.setItem(soloKey,JSON.stringify(v))}catch{}}
  function scheduleBot(){clearTimeout(botTimer);if(mode!=='solo'||document.hidden||v.g.ended||v.g.turn===v.you)return;botTimer=setTimeout(()=>{try{const a=game.bot(v.g);if(!a)throw Error('Bot không có nước đi.');game.apply(v.g,a,rng);v.gameRev++;saveSolo();render()}catch(err){say(err.message)}},650)}
+ // A stable, persistent announcement: polling and chat do not re-announce an unchanged result.
+ function chessNotice(g){
+  const box=$('resultBanner'),st=g&&game.status?.(g);
+  if(!st?.kind){box.hidden=true;delete box.dataset.signature;return}
+  const player=i=>st.sides[i]+' ('+v.players[i].name+')';
+  const detail=st.kind==='check'?(st.checkedSide===v.you?'Bạn đang bị chiếu! Chọn nước đi hợp lệ để thoát chiếu.':player(st.checkedSide)+' đang bị chiếu.')
+   :g.winner===null?g.message:'Thắng: '+player(g.winner)+' · Thua: '+player(1-g.winner)+'. Ván đấu đã kết thúc.';
+  const signature=st.kind+'|'+st.title+'|'+detail;
+  if(box.dataset.signature!==signature){box.dataset.signature=signature;box.dataset.kind=st.kind;text('resultTitle',st.title);text('resultDetail',detail)}
+  box.hidden=false;
+ }
  function render(){
   show('lobby',false);show('roomPane',true);const online=mode==='room',g=v.g,ps=names(),host=v.you===v.host;
   text('roomTitle',online?'Phòng '+v.code:'Bàn luyện tập');text('seats',ps.map((p,i)=>(i+1)+'. '+p).join('   •   '));
   show('copy',online);show('chatPane',online);show('addBot',online&&host&&!g&&v.players.length<v.capacity);show('removeBot',online&&host&&!g&&v.players.some(p=>p.bot));show('start',online&&host&&(!g||g.ended)&&v.players.length>=game.minPlayers);text('start',g?'Ván mới':'Bắt đầu');show('newSolo',!online&&g?.ended);
   show('gameArea',!!g);text('phase',!g?'Đang chờ người chơi':g.ended?(Number.isInteger(g.winner)?'Thắng cuộc: '+ps[g.winner]:'Ván hòa'):(g.turn===v.you?'Đến lượt bạn':'Đến lượt '+ps[g.turn]));text('hint',g?g.message:'Chia sẻ liên kết hoặc mã phòng. Chủ phòng có thể thêm bot và bắt đầu khi đủ số người tối thiểu.');
+  chessNotice(g);
   if(g&&boardVersion!==mode+':'+v.gameRev){boardVersion=mode+':'+v.gameRev;game.render($('board'),g,{seat:v.you,canAct:g.turn===v.you&&!g.ended,act});}
   if(!g)boardVersion='';
   if(online){const log=$('log');if(log.dataset.rev!==String(v.rev)){log.replaceChildren();for(const c of v.chat){const p=document.createElement('p'),b=document.createElement('b');b.textContent=c.name+': ';p.append(b,document.createTextNode(c.text));log.append(p)}log.scrollTop=log.scrollHeight;log.dataset.rev=String(v.rev)}}

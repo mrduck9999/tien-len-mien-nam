@@ -86,10 +86,16 @@ export function Xiangqi() {
     const pos=key(g.board,g.turn);g.history.push(pos);
     g.check=attacked(g.board,g.board.indexOf(g.turn===0?'K':'k'),s);
     const log=label(s)+' đi '+names[p.toUpperCase()]+' '+point(a.from)+' → '+point(a.to)+'. ';
-    if(!legal(g).length){g.ended=true;g.winner=s;g.message=log+label(s)+(g.check?' thắng do chiếu bí.':' thắng do đối phương hết nước đi.');}
-    else if(g.history.filter(x=>x===pos).length>=3||g.quiet>=120){g.ended=true;g.winner=null;g.message=log+(g.quiet>=120?'Hòa sau 120 lượt không bắt quân.':'Hòa do thế cờ lặp ba lần.');}
+    if(!legal(g).length){g.ended=true;g.winner=s;g.result=g.check?'mate':'blocked';g.message=log+label(s)+(g.check?' thắng do chiếu bí.':' thắng do đối phương hết nước đi.');}
+    else if(g.history.filter(x=>x===pos).length>=3||g.quiet>=120){g.ended=true;g.winner=null;g.result=g.quiet>=120?'draw-quiet':'draw-repetition';g.message=log+(g.quiet>=120?'Hòa sau 120 lượt không bắt quân.':'Hòa do thế cờ lặp ba lần.');}
     else g.message=log+(g.check?'Chiếu tướng! ':'')+'Đến lượt '+label(g.turn)+'.';
     return g;
+  }
+  // Derive status from board and terminal result without a schema change.
+  function status(g){
+    const k=g.board.indexOf(g.turn===0?'K':'k'),checked=k>=0&&attacked(g.board,k,1-g.turn);
+    const kind=g.ended?(g.winner===null?'draw':g.result==='mate'||(!g.result&&checked)?'mate':'blocked'):checked?'check':'';
+    return {kind,checkedIndex:checked?k:-1,checkedSide:checked?g.turn:null,title:kind==='mate'?'Chiếu bí!':kind==='blocked'?'Hết nước đi!':kind==='draw'?'Hòa cờ':kind==='check'?'Chiếu tướng!':'',sides:[label(0),label(1)]};
   }
   function bot(g){
     const moves=legal(g);if(!moves.length)return null;
@@ -120,7 +126,7 @@ export function Xiangqi() {
 .board-xiangqi .xq-picked{background:radial-gradient(circle,#157063a6 62%,transparent 65%)}
 .board-xiangqi .xq-go{cursor:pointer}
 .board-xiangqi .xq-go:not(.xq-filled)::after{content:"";width:26%;aspect-ratio:1;border-radius:50%;background:#126b5c}
-.board-xiangqi .xq-go.xq-filled .xq-disk{outline:3px dashed #126b5c}
+.board-xiangqi .xq-cell.xq-checked .xq-disk{background:radial-gradient(circle,#ffe2d8,#e57668);outline:4px solid #a82032;outline-offset:-2px}.board-xiangqi .xq-go.xq-filled .xq-disk{outline:3px dashed #126b5c}
 .board-xiangqi .xq-own{cursor:pointer}
 .board-xiangqi .xq-caption{margin:.55rem 0;color:#eee4c9;font-size:.87rem;text-align:center}
 `;
@@ -137,16 +143,16 @@ export function Xiangqi() {
     }
     const grid=doc.createElement('div');grid.className='xq-grid';grid.setAttribute('role','group');grid.setAttribute('aria-label','Bàn cờ tướng 9 cột, 10 hàng');frame.append(grid);
     const caption=doc.createElement('p');caption.className='xq-caption';caption.setAttribute('aria-live','polite');root.append(caption);
-    const buttons=[],flip=seat===1,moves=canAct&&!g.ended?legal(g):[],sig=key(g.board,g.turn);
+    const buttons=[],flip=seat===1,moves=canAct&&!g.ended?legal(g):[],sig=key(g.board,g.turn),checkedIndex=status(g).checkedIndex;
     const prev=choices.get(container);let selected=canAct&&prev?.sig===sig?prev.selected:null;
     function paint(){
-      for(let i=0;i<90;i++){const el=buttons[i],piece=g.board[i];el.classList.toggle('xq-picked',selected===i);el.classList.toggle('xq-own',moves.some(m=>m.from===i));el.classList.toggle('xq-go',moves.some(m=>m.from===selected&&m.to===i));el.setAttribute('aria-pressed',selected===i?'true':'false');el.setAttribute('aria-label',point(i)+' · '+(piece==='.'?'trống':names[piece.toUpperCase()]+' '+label(side(piece)))+(el.classList.contains('xq-go')?' · có thể đi đến':''));}
+      for(let i=0;i<90;i++){const el=buttons[i],piece=g.board[i];el.classList.toggle('xq-picked',selected===i);el.classList.toggle('xq-own',moves.some(m=>m.from===i));el.classList.toggle('xq-go',moves.some(m=>m.from===selected&&m.to===i));el.setAttribute('aria-pressed',selected===i?'true':'false');el.setAttribute('aria-label',point(i)+' · '+(piece==='.'?'trống':names[piece.toUpperCase()]+' '+label(side(piece)))+(el.classList.contains('xq-go')?' · có thể đi đến':'')+(i===checkedIndex?' · bị chiếu':''));}
       choices.set(container,{sig,selected});
       caption.textContent=g.ended?g.message:!canAct?'Chờ lượt · '+label(g.turn)+' đang đi':selected==null?'Chọn quân của bạn, rồi chọn giao điểm được đánh dấu.':names[g.board[selected].toUpperCase()]+' '+point(selected)+' · Chọn điểm đến.';
     }
     for(let j=0;j<90;j++){
       const i=flip?89-j:j,p=g.board[i],el=doc.createElement('button');el.type='button';el.className='xq-cell';el.dataset.square=point(i);buttons[i]=el;
-      if(g.last&&(i===g.last.from||i===g.last.to))el.classList.add('xq-last');
+      if(g.last&&(i===g.last.from||i===g.last.to))el.classList.add('xq-last');if(i===checkedIndex)el.classList.add('xq-checked');
       if(p!=='.'){el.classList.add('xq-filled',side(p)===0?'xq-red':'xq-black');const token=doc.createElement('span');token.className='xq-disk';token.setAttribute('aria-hidden','true');token.textContent=glyph[p];el.append(token);}
       el.addEventListener('click',()=>{if(!canAct||g.ended)return;const move=moves.find(m=>m.from===selected&&m.to===i);if(move){selected=null;paint();act(move);}else{selected=selected===i?null:moves.some(m=>m.from===i)?i:null;paint();}});
       el.addEventListener('keydown',e=>{const step={ArrowRight:[1,0],ArrowLeft:[-1,0],ArrowDown:[0,1],ArrowUp:[0,-1]}[e.key];if(!step)return;const x=j%9+step[0],y=Math.floor(j/9)+step[1];if(inBounds(x,y)){e.preventDefault();buttons[flip?89-(9*y+x):9*y+x].focus();}});
@@ -154,5 +160,5 @@ export function Xiangqi() {
     }paint();container.replaceChildren(root);
   }
   return {id:'xiangqi',name:'Cờ tướng',minPlayers:2,maxPlayers:2,description:'Qua sông, chiếm lộ, chiếu bí tướng đối phương.',
-    rules:['Đỏ đi trước. Mỗi lượt di chuyển một quân. Không được để tướng bị chiếu hoặc để hai tướng đối mặt trên cột trống.','Tướng, sĩ giữ trong cung; tượng không qua sông và phải thông mắt. Mã không nhảy qua quân chặn chân.','Xe đi thẳng. Pháo đi như xe khi không bắt quân, nhưng phải có đúng một quân làm ngòi để bắt. Tốt chỉ tiến, qua sông được đi ngang.','Chiếu bí hoặc làm đối phương hết nước hợp lệ đều thắng. Luật bàn giải trí: cùng vị trí và lượt lặp 3 lần hoặc 120 lượt liên tiếp không bắt quân thì hòa; không phân xử trường chiếu/trường tróc như giải WXF.'],css,start,legal,apply,bot,render};
+    rules:['Đỏ đi trước. Mỗi lượt di chuyển một quân. Không được để tướng bị chiếu hoặc để hai tướng đối mặt trên cột trống.','Tướng, sĩ giữ trong cung; tượng không qua sông và phải thông mắt. Mã không nhảy qua quân chặn chân.','Xe đi thẳng. Pháo đi như xe khi không bắt quân, nhưng phải có đúng một quân làm ngòi để bắt. Tốt chỉ tiến, qua sông được đi ngang.','Chiếu bí hoặc làm đối phương hết nước hợp lệ đều thắng. Luật bàn giải trí: cùng vị trí và lượt lặp 3 lần hoặc 120 lượt liên tiếp không bắt quân thì hòa; không phân xử trường chiếu/trường tróc như giải WXF.'],css,start,legal,apply,bot,render,status};
 }
